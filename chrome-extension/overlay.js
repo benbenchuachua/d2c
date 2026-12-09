@@ -13,6 +13,9 @@
   // (canvas.html) and the no-extension dev harness use it directly.
   const inExtensionPage = location.protocol === 'chrome-extension:';
   const useMicFrame = hasChrome && !inExtensionPage;
+  // Same for the review sheet's message box (review.html): typed there, the
+  // words stay out of reach of page scripts (R3-EXT-1/2, SEC-EXT-3).
+  const useReviewFrame = useMicFrame;
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   const MOD = isMac ? '⌘' : 'Ctrl';
 
@@ -201,6 +204,9 @@
     .status .line > span { direction: ltr; unicode-bidi: isolate; }
     .status .next, .status .interim { color: var(--muted); }
     .status .next b { color: var(--ink); font-weight: 600; }
+    /* Spoken words are drawn as generated content, not text nodes, so a page
+       script's window.find() can't match them (it skips generated content). */
+    .status [data-t]::before { content: attr(data-t); }
     .ref { display: inline-block; width: 20px; height: 20px; margin: 0 2px; border-radius: 50%; color: #fff; font-weight: 600; font-size: 11px; line-height: 20px; text-align: center; vertical-align: -1px; font-variant-numeric: tabular-nums; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .18); }
 
     /* Shortcut sheet, docked above the tray. */
@@ -247,6 +253,11 @@
     .sheet textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(194, 83, 31, .22); }
     .sheet textarea::-webkit-scrollbar { width: 10px; }
     .sheet textarea::-webkit-scrollbar-thumb { background: #D3D4D0; border: 3px solid var(--paper); border-radius: 6px; }
+    /* On web pages the message box is D2C's own frame (review.html), drawn to
+       match the textarea above. This box shows until the frame is in; the
+       frame reaches 3px past it so its focus ring fits. */
+    .sheet .msg { position: relative; flex: 1; min-height: 160px; background: var(--paper); border: 1px solid var(--hair); border-radius: 12px; }
+    .sheet .msg iframe { position: absolute; left: -4px; top: -4px; width: calc(100% + 8px); height: calc(100% + 8px); border: 0; background: transparent; color-scheme: light; }
     .sheet label { display: flex; align-items: center; gap: 8px; width: max-content; color: var(--ink); cursor: pointer; }
     .sheet label:has(input:disabled) { color: var(--muted); cursor: default; }
     .sheet input[type="checkbox"] { -webkit-appearance: none; appearance: none; display: grid; place-content: center; width: 16px; height: 16px; margin: 0; border: 1px solid #B9BBB6; border-radius: 4px; background: var(--paper); cursor: inherit; transition: background-color 200ms var(--ease), border-color 200ms var(--ease); }
@@ -640,7 +651,7 @@
     state.pendingMarks = [];
     state.interim = '';
     placedBadges = [];
-    previewCanvasWrap = previewText = previewCrop = sendBtn = null;
+    previewCanvasWrap = previewText = previewCrop = sendBtn = msgBox = null;
   }
 
   function base64Bytes(b64) {
@@ -1268,17 +1279,18 @@
     abort() { if (micRec === this) micSend({ type: 'abort' }); }
   }
 
-  function isOurMicFrame(sender) {
-    if (sender?.id !== chrome.runtime.id) return false;
+  // A port from one of D2C's own frames: D2C's real origin, the page we
+  // loaded, and the one-off nonce we put in its URL (the page never sees it).
+  function isOurFrame(sender, path, nonce) {
+    if (!nonce || sender?.id !== chrome.runtime.id) return false;
     try {
       const u = new URL(sender.url);
-      return u.origin === `chrome-extension://${chrome.runtime.id}` && u.pathname === '/mic.html' && u.hash === '#' + micNonce;
+      return u.origin === `chrome-extension://${chrome.runtime.id}` && u.pathname === path && u.hash === '#' + nonce;
     } catch { return false; }
   }
 
   function onMicConnect(port) {
-    if (port.name !== 'd2c-mic') return;
-    if (!micFrame || !micNonce || !isOurMicFrame(port.sender)) { port.disconnect(); return; }
+    if (!micFrame || !micNonce || !isOurFrame(port.sender, '/mic.html', micNonce)) { port.disconnect(); return; }
     const hello = (m) => {
       port.onMessage.removeListener(hello);
       if (m?.type !== 'hello' || m.nonce !== micNonce || !micFrame) { port.disconnect(); return; }
@@ -1474,22 +1486,19 @@
     const nums = strokeIndex();
     const line = el('span');
     const hasWords = state.parts.some((p) => p.kind === 'text') || state.interim;
+    // Words go in data-t and show through ::before (R3-EXT-1): no text nodes.
+    const words = (cls, text) => { const w = el('span', cls); w.dataset.t = text; return w; };
     if (hasWords) {
       for (const p of state.parts) {
-        if (p.kind === 'text') { const t = p.text.trim(); line.append(document.createTextNode((/^[,.!?;:]/.test(t) ? '' : ' ') + t)); }
+        if (p.kind === 'text') { const t = p.text.trim(); line.append(words('', (/^[,.!?;:]/.test(t) ? '' : ' ') + t)); }
         else if (nums.has(p.id) && state.numbers) {
           const { n, s } = nums.get(p.id);
-          const ref = el('span', 'ref');
-          ref.textContent = String(n);
+          const ref = words('ref', String(n));
           ref.style.background = s.tool === 'highlighter' ? BADGE_INK : s.color;
           line.append(document.createTextNode(' '), ref);
         }
       }
-      if (state.interim) {
-        const i = el('span', 'interim');
-        i.textContent = ' ' + state.interim;
-        line.append(i);
-      }
+      if (state.interim) line.append(words('interim', ' ' + state.interim));
     } else {
       const next = el('span', 'next');
       if (state.listening) next.innerHTML = 'Listening. Talk while you draw.';
@@ -1615,7 +1624,139 @@
   }
 
   // ---------- review sheet ----------
-  let previewCanvasWrap, previewText, previewCrop, sendBtn;
+  // previewText: the in-overlay textarea (D2C's own pages, the dev harness, or
+  // a page that refused the review frame). msgBox: what sits in the sheet.
+  let previewCanvasWrap, previewText, previewCrop, sendBtn, msgBox;
+
+  // ---- review frame (web pages) ----
+  // The message box is review.html in our closed shadow root, loaded and
+  // checked like the mic frame. The words go in over the port, edits come
+  // back over it, and send() asks the frame for the final text. Nothing the
+  // page can post or type ever becomes that text.
+  let reviewFrame = null, reviewPort = null, reviewNonce = '', reviewTimer = 0, reviewTries = 0;
+  let reviewFrameDead = false; // the page refused it twice: use the textarea on this page from now on
+  let reviewLast = ''; // the words as the frame last reported them
+  const reviewAsks = new Map();
+  let reviewAskId = 0;
+  const REVIEW_LOAD_MS = 3000; // the frame never even loads
+  const REVIEW_ASK_MS = 400;
+
+  function mountReviewFrame() {
+    if (!state.previewOpen || !msgBox || previewText || reviewFrame) return;
+    try {
+      reviewNonce = crypto.randomUUID();
+      const f = el('iframe');
+      // Second try only: credentialless loads on COEP require-corp pages too.
+      if (reviewTries++ > 0) f.credentialless = true;
+      f.title = 'Message to Claude';
+      f.addEventListener('load', () => {
+        if (reviewFrame !== f || reviewPort) return;
+        clearTimeout(reviewTimer);
+        reviewTimer = setTimeout(() => { if (reviewFrame === f && !reviewPort) reviewFrameFailed(); }, MIC_HELLO_MS);
+      });
+      reviewFrame = f;
+      f.src = chrome.runtime.getURL('review.html') + '#' + reviewNonce;
+      msgBox.append(f);
+      clearTimeout(reviewTimer);
+      reviewTimer = setTimeout(() => { if (reviewFrame === f && !reviewPort) reviewFrameFailed(); }, REVIEW_LOAD_MS);
+    } catch {
+      // Extension reloaded under us: chrome.runtime is gone.
+      dropReviewFrame();
+      reviewFrameDead = true;
+      useInlineBox();
+    }
+  }
+
+  function reviewFrameFailed() {
+    dropReviewFrame();
+    if (reviewTries < 2) { mountReviewFrame(); return; }
+    reviewFrameDead = true;
+    useInlineBox();
+  }
+
+  // Fallback when the page won't load D2C's frame: the textarea inside our
+  // closed shadow root, as before (page scripts can search and edit it there).
+  function useInlineBox() {
+    if (!state.previewOpen || !msgBox || previewText) return;
+    const box = reviewTextarea(reviewLast);
+    msgBox.replaceWith(box);
+    msgBox = previewText = box;
+    focusEnd(box);
+  }
+
+  // keep: leave the element in the sheet while it fades out (it is inert and
+  // cut off from us already).
+  function dropReviewFrame(keep) {
+    clearTimeout(reviewTimer);
+    const port = reviewPort;
+    reviewPort = null;
+    try { port?.disconnect(); } catch {}
+    if (keep && reviewFrame) reviewFrame.inert = true;
+    else reviewFrame?.remove();
+    reviewFrame = null;
+    reviewNonce = '';
+    for (const done of [...reviewAsks.values()]) done();
+  }
+
+  function onReviewConnect(port) {
+    if (!reviewFrame || !isOurFrame(port.sender, '/review.html', reviewNonce)) { port.disconnect(); return; }
+    const hello = (m) => {
+      port.onMessage.removeListener(hello);
+      if (m?.type !== 'hello' || m.nonce !== reviewNonce || !reviewFrame || !state.previewOpen) { port.disconnect(); return; }
+      // A reloaded frame (the page moved our host) replaces the old port.
+      if (reviewPort && reviewPort !== port) { try { reviewPort.disconnect(); } catch {} }
+      reviewPort = port;
+      clearTimeout(reviewTimer);
+      port.onMessage.addListener((msg) => { if (reviewPort === port) onReviewMessage(msg); });
+      port.postMessage({ type: 'init', text: reviewLast });
+      try { reviewFrame.focus(); } catch {}
+    };
+    port.onMessage.addListener(hello);
+    port.onDisconnect.addListener(() => {
+      if (reviewPort !== port) return;
+      reviewPort = null;
+      for (const done of [...reviewAsks.values()]) done();
+    });
+  }
+
+  function onReviewMessage(m) {
+    if (!state.previewOpen || !m) return;
+    if ((m.type === 'text' || m.type === 'value') && typeof m.text === 'string') {
+      reviewLast = m.text;
+      if (m.type === 'value') reviewAsks.get(m.id)?.();
+    } else if (m.type === 'key') {
+      // Keys typed in the frame never reach this page: it passes these on.
+      if (m.key === 'send') send();
+      else if (m.key === 'back') closePreview();
+    }
+  }
+
+  // The words to send: from the textarea, or asked of the frame (falling back
+  // to what it last reported if it doesn't answer in time).
+  function reviewText() {
+    if (previewText) return Promise.resolve(previewText.value);
+    if (!reviewPort) return Promise.resolve(reviewLast);
+    return new Promise((resolve) => {
+      const id = ++reviewAskId;
+      const done = () => { clearTimeout(timer); reviewAsks.delete(id); resolve(reviewLast); };
+      const timer = setTimeout(done, REVIEW_ASK_MS);
+      reviewAsks.set(id, done);
+      try { reviewPort.postMessage({ type: 'get', id }); } catch { done(); }
+    });
+  }
+
+  function reviewTextarea(text) {
+    const t = document.createElement('textarea');
+    t.placeholder = 'What should Claude do with this?';
+    t.value = text;
+    t.setAttribute('aria-label', 'Message to Claude');
+    return t;
+  }
+
+  function focusEnd(t) {
+    t.focus();
+    t.setSelectionRange(t.value.length, t.value.length);
+  }
 
   function openPreview() {
     if (state.previewOpen) return;
@@ -1636,10 +1777,14 @@
     hint.textContent = state.numbers && strokes().length
       ? 'Each [n] points at the matching number in the drawing.'
       : 'This text goes in the message with the drawing.';
-    previewText = document.createElement('textarea');
-    previewText.placeholder = 'What should Claude do with this?';
-    previewText.value = transcriptText();
-    previewText.setAttribute('aria-label', 'Message to Claude');
+    reviewLast = transcriptText();
+    reviewTries = 0;
+    if (useReviewFrame && !reviewFrameDead) {
+      msgBox = el('div', 'msg');
+      previewText = null;
+    } else {
+      msgBox = previewText = reviewTextarea(reviewLast);
+    }
     intro.append(title, hint);
     const cropLabel = el('label', 'crop');
     previewCrop = document.createElement('input');
@@ -1673,7 +1818,7 @@
     sendBtn.addEventListener('click', trusted(send));
     if (!hasChrome) sendBtn.title = 'Extension APIs unavailable in this page';
     row.append(back, copy, sendBtn);
-    side.append(intro, previewText, cropLabel, row);
+    side.append(intro, msgBox, cropLabel, row);
     sheet.append(previewCanvasWrap, side);
     scrim.append(sheet);
     scrim.addEventListener('pointerdown', trusted((e) => { if (e.target === scrim) closePreview(); }));
@@ -1681,10 +1826,12 @@
     tray.classList.add('hidden');
     status.classList.add('hidden');
     refreshPreviewImage();
-    setTimeout(() => {
-      previewText.focus();
-      previewText.setSelectionRange(previewText.value.length, previewText.value.length);
-    }, 0);
+    if (previewText) {
+      const box = previewText;
+      setTimeout(() => { if (previewText === box) focusEnd(box); }, 0);
+    } else {
+      mountReviewFrame(); // focuses itself once it is in
+    }
   }
 
   function refreshPreviewImage() {
@@ -1694,6 +1841,12 @@
   function closePreview() {
     if (!state.previewOpen) return;
     state.previewOpen = false;
+    const frameHadFocus = !!reviewFrame && shadow.activeElement === reviewFrame;
+    dropReviewFrame(true);
+    msgBox = previewText = null;
+    reviewLast = '';
+    // Keys typed in the frame went to its document: bring them back here.
+    if (frameHadFocus) try { window.focus(); } catch {}
     leave(scrim);
     scrim = null;
     tray.classList.remove('hidden');
@@ -1740,11 +1893,12 @@
   async function send() {
     if (!state.previewOpen || sendBtn.disabled) return;
     const png = pngOf(reviewCanvas());
-    const text = previewText.value;
+    const asked = reviewText();
     sendBtn.textContent = 'Sending…';
     sendBtn.disabled = true;
     // Clipboard first, while we still have the click: the fallback if attach fails.
     await copyImage(png);
+    const text = await asked;
     let image;
     try {
       image = await dataUrlOf(await png);
@@ -1815,5 +1969,10 @@
       if (msg?.type === 'dtc:open') open({ mode: msg.mode, screenshot: typeof msg.screenshot === 'string' ? msg.screenshot : null });
     });
   }
-  if (useMicFrame && chrome.runtime.onConnect) chrome.runtime.onConnect.addListener(onMicConnect);
+  if (useMicFrame && chrome.runtime.onConnect) {
+    chrome.runtime.onConnect.addListener((port) => {
+      if (port.name === 'd2c-mic') onMicConnect(port);
+      else if (port.name === 'd2c-review') onReviewConnect(port);
+    });
+  }
 })();

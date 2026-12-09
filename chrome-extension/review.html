@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light">
+  <title>D2C message</title>
+  <style>
+    /* The review sheet's message box, drawn here so the page can't read or
+       change what is typed. Same numbers as .sheet textarea in overlay.js;
+       the 3px around it leaves room for the focus ring. */
+    html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+    body { box-sizing: border-box; padding: 3px; }
+    textarea {
+      all: unset; box-sizing: border-box; display: block; width: 100%; height: 100%; padding: 12px 14px;
+      background: #FFFFFF; border: 1px solid #E2E2DE; border-radius: 12px;
+      font: 400 13px/1.55 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #1C2024; white-space: pre-wrap; overflow: auto; overscroll-behavior: contain; cursor: text; user-select: text; -webkit-user-select: text;
+      caret-color: #C2531F; -webkit-font-smoothing: antialiased;
+      transition: border-color 200ms cubic-bezier(.16, 1, .3, 1), box-shadow 200ms cubic-bezier(.16, 1, .3, 1);
+    }
+    textarea::placeholder { color: #6B6E75; }
+    textarea::selection { background: rgba(194, 83, 31, .18); }
+    textarea:focus { border-color: #C2531F; box-shadow: 0 0 0 3px rgba(194, 83, 31, .22); }
+    textarea::-webkit-scrollbar { width: 10px; }
+    textarea::-webkit-scrollbar-thumb { background: #D3D4D0; border: 3px solid #FFFFFF; border-radius: 6px; }
+    @media (prefers-reduced-motion: reduce) { textarea { transition-duration: 120ms; } }
+  </style>
+</head>
+<body>
+  <!-- The overlay embeds this frame in its review sheet on web pages. What you
+       type here stays in D2C's own document: page scripts can't see the keys,
+       search the text or edit it. See review.js. -->
+  <textarea id="msg" placeholder="What should Claude do with this?" aria-label="Message to Claude"></textarea>
+  <script src="review.js"></script>
+</body>
+</html>

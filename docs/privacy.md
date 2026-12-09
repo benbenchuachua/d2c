@@ -23,7 +23,7 @@ Apart from speech (see below), all of this stays on your computer while you draw
 
 - **Copy image** puts the image on your clipboard, like any copy (on the Mac it can sync to your other devices through Universal Clipboard).
 - **Chrome extension:** Send to Claude also puts the image on your clipboard, replacing what was there, so you can paste it by hand if attaching fails.
-- **Mac app:** Send to Claude puts the image, and then your words, on your clipboard so they can be pasted into Claude. These copies stay on this Mac (no Universal Clipboard) and are marked so clipboard managers skip them. After D2C pastes into the Claude app for you, it puts your previous clipboard back a couple of seconds later, or empties the clipboard if macOS doesn't let it read the old contents. If D2C can't paste for you (for example when sending to claude.ai in a browser), the image or words stay on the clipboard so you can paste them yourself.
+- **Mac app:** Send to Claude puts the image, and then your words, on your clipboard so they can be pasted into Claude. These copies stay on this Mac (no Universal Clipboard) and are marked so clipboard managers skip them. After D2C pastes into the Claude app for you, it puts your previous clipboard back a couple of seconds later, or empties the clipboard if it can't put it back: when macOS doesn't let it read the clipboard without asking (the default on recent macOS), when the old contents were a password or another private or temporary copy, or when they were very large. If D2C can't paste for you (for example when sending to claude.ai in a browser), the image or words stay on the clipboard so you can paste them yourself.
 
 ## Speech and the microphone
 
@@ -43,9 +43,9 @@ D2C never sells your data and shares it only as described here: with Claude (cla
 
 ## What D2C doesn't do
 
-No account, no analytics, no tracking, no server of its own. D2C doesn't collect, store or send anything from your Claude conversations. To check that the image was attached, it looks only at attachment elements around the message box, and it checks whether the message box already has a draft (so your words start on a new line), without keeping or sending what the draft says.
+No account, no analytics, no tracking, no server of its own. D2C doesn't collect, store or send anything from your Claude conversations. To check that the image was attached, it looks only at attachment elements around the message box and at labels that carry the image's file name, and it checks whether the message box already has a draft (so your words start on a new line), without keeping or sending what the draft says.
 
-While D2C is open on a page, that page's own scripts can see the keys you type into D2C's review box, the same as typing on the page itself. They can't read your spoken words, the screenshot or the drawing.
+While D2C is open on a page, that page's own scripts can't read your spoken words, the screenshot or the drawing, and can't see or change what you type in the review step, which runs in a separate D2C frame. If a page refuses D2C's frame, D2C falls back to a review box inside its own layer, where that page's scripts could see or change what you type. Like any page, it can still see where you move the pointer.
 
 ## Chrome Web Store User Data Policy
 

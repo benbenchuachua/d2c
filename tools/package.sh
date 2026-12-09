@@ -11,7 +11,7 @@ mkdir -p dist
 VERSION=$(python3 -c 'import json; print(json.load(open("chrome-extension/manifest.json"))["version"])')
 CHROME_ZIP="dist/d2c-chrome-extension-v$VERSION.zip"
 rm -f "$CHROME_ZIP"
-(cd chrome-extension && zip -qr -X "../$CHROME_ZIP" manifest.json background.js overlay.js canvas.html canvas.js mic.html mic.js grant.html grant.js icons \
+(cd chrome-extension && zip -qr -X "../$CHROME_ZIP" manifest.json background.js overlay.js canvas.html canvas.js mic.html mic.js review.html review.js grant.html grant.js icons \
   -x '*.DS_Store')
 echo "Chrome: $CHROME_ZIP"
 

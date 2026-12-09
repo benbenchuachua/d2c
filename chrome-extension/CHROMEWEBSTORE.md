@@ -70,7 +70,7 @@ Screenshots are made by `node tools/store-shots.mjs` (real overlay, made-up "Fie
 
 All four screenshots, the promo tile and the video were re-made on 2026-12-08 from the redesigned overlay ("Ledge" tray, status pill with level bars). Upload these with 0.2.0.
 
-**Package to upload:** `../dist/d2c-chrome-extension-v<version>.zip`, built by `tools/package.sh`. It has only manifest.json, background.js, overlay.js, canvas.html/js, mic.html/js, grant.html/js and icons. The 0.2.0 zip predates the security fixes: upload a 0.2.1 build.
+**Package to upload:** `../dist/d2c-chrome-extension-v<version>.zip`, built by `tools/package.sh`. It has only manifest.json, background.js, overlay.js, canvas.html/js, mic.html/js, review.html/js, grant.html/js and icons. The 0.2.0 zip predates the security fixes: upload a 0.2.1 build.
 
 ### Promo video
 - File: `store-assets/d2c-promo-video.mp4` (same as `docs/media/d2c-demo.mp4`): 20 s, 1280x800, 30 fps, H.264 with AAC stereo audio, about 5.9 MB.
@@ -89,7 +89,7 @@ All four screenshots, the promo tile and the video were re-made on 2026-12-08 fr
 Use made-up page content (no real names, emails or accounts) in every shot. Optional polish: the shots have a thin grey frame; the best-listing guide prefers full bleed with square corners.
 
 ## Permissions Justification
-<!-- Must match the uploaded manifest: permissions activeTab, scripting, storage, clipboardWrite; host_permissions https://claude.ai/*; web_accessible_resources mic.html (use_dynamic_url). -->
+<!-- Must match the uploaded manifest: permissions activeTab, scripting, storage, clipboardWrite; host_permissions https://claude.ai/*; web_accessible_resources mic.html + review.html (use_dynamic_url). -->
 
 | Permission | Type | Justification (paste into the Privacy practices tab) |
 |------------|------|---------------|
@@ -99,7 +99,7 @@ Use made-up page content (no real names, emails or accounts) in every shot. Opti
 | `clipboardWrite` | permissions | The Copy image button, and Send to Claude as a fallback, write the finished drawing to the clipboard with the Clipboard API so the user can paste it. |
 | `https://claude.ai/*` | host_permissions | Send to Claude finds the user's open claude.ai tab (or opens one), then attaches the drawing and inserts the user's text into the message box. D2C does not collect, store or send anything from claude.ai and never presses send. No other sites are requested. |
 
-`web_accessible_resources` (not a permission, no install warning): `mic.html` for http, https and file pages, with `use_dynamic_url`, so the speech frame inside D2C's drawing layer runs at D2C's own origin. That makes the microphone permission D2C's instead of the visited site's. The URL changes every browser session, so pages can't use it to detect D2C.
+`web_accessible_resources` (not a permission, no install warning): `mic.html` and `review.html` for http, https and file pages, with `use_dynamic_url`. The speech frame runs at D2C's own origin, which makes the microphone permission D2C's instead of the visited site's. The review frame keeps the user's note out of the page's reach (page scripts can't search, read or edit it). The URL changes every browser session, so pages can't use it to detect D2C.
 
 ## Privacy & Data Use
 
@@ -163,7 +163,7 @@ https://benbenchuachua.github.io/d2c/
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
 | 0.1.0 | 2026-12-07 | First version: draw on a page or blank board, numbered marks, talk while drawing, review sheet, Send to Claude, Copy image, shortcut sheet. | Released on GitHub only, not uploaded to the store |
-| 0.2.1 (suggested) | Unreleased | Security hardening (mic frame also works on file:// pages and COEP pages): speech runs in a D2C frame so the microphone permission belongs to D2C, not the visited site (new grant page); page scripts can't drive D2C with fake key or pointer events; page CSS can't hide or click through the overlay; stricter message checks; claude.ai attach checks its origin and only looks at attachment elements (it no longer reads page text), with at most one fallback so the image isn't attached twice; no "last send" record; canvas memory released on close; one PNG encode on send; no backdrop blur while drawing. Manifest description no longer starts with "Draw to Claude." | Not released. Bump to 0.2.1 before uploading |
+| 0.2.1 (suggested) | Unreleased | Security hardening (mic frame also works on file:// pages and COEP pages): speech runs in a D2C frame so the microphone permission belongs to D2C, not the visited site (new grant page); page scripts can't drive D2C with fake key or pointer events; page CSS can't hide or click through the overlay; stricter message checks; claude.ai attach checks its origin and checks for the attachment by element and label only (it only reads whether the message box has a draft, not what it says), with at most one fallback so the image isn't attached twice; the review note and live words are out of the page's reach (review frame, non-searchable live words); no "last send" record; canvas memory released on close; one PNG encode on send; no backdrop blur while drawing. Manifest description no longer starts with "Draw to Claude." | Not released. Bump to 0.2.1 before uploading |
 | 0.2.0 | 2026-12-08 | Overlay redesign: new tray (three groups, one Review button), markers that lift with a dot, tooltips with shortcut keys, a status pill with level bars while listening, restyled shortcut sheet, review sheet and toasts, blank board dot grid. No new permissions, no change to what is sent. | Released on GitHub; store upload pending |
 
 ## Review Notes
@@ -173,7 +173,7 @@ https://benbenchuachua.github.io/d2c/
 - **The "Claude" name.** The extension's name is D2C. The description and buttons say "Send to Claude"; the manifest description no longer starts with "Draw to Claude." (the Mac app is still called Draw to Claude). That describes what it works with, and the listing says D2C isn't affiliated with Anthropic. Don't use Anthropic's logo or the Claude logo in the icon or screenshots.
 - **Speech.** It uses Chrome's built-in speech recognition, which needs an internet connection and may not work in every language. Without it, D2C still works; you type the note in the review sheet instead.
 - **Microphone permission.** The first time the user talks on a web page, D2C opens its own "Microphone for D2C" tab so Chrome's prompt names D2C. Pages that restrict the microphone with `Permissions-Policy` can't host the speech frame; D2C then says to type in the review step. Pages with COEP require-corp get a credentialless frame and work.
-- **Page keystrokes (accepted risk).** A page script that listens before D2C opens can see raw keys typed into the review box. The spoken transcript, the screenshot and the drawing are not readable by the page.
+- **Page access.** The spoken words, screenshot, drawing and review text are out of the page's reach: closed shadow root, the live words drawn as CSS generated content (not searchable with window.find), and the review box in a D2C frame. Accepted risk: on a page that refuses D2C's frame twice, the review box falls back to a textarea inside D2C's layer, which that page could search or edit. Pages can see pointer movement, as with any page.
 - **Pages D2C can't draw on.** Chrome doesn't let extensions draw on its own pages (chrome://, the Web Store, the new tab page). D2C opens a blank board instead.
 - **Attaching depends on claude.ai's page.** If claude.ai changes its message box, attaching may fail; D2C then says so and the image is already on the clipboard to paste.
 - **Pages that grab keys or focus.** Fixed on 2026-12-07 for sites whose own shortcuts or focus handling stopped typing in the review box.

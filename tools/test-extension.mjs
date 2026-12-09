@@ -52,8 +52,9 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 // with manifest.json and the permission justifications in CHROMEWEBSTORE.md.
 const EXPECTED_PERMISSIONS = ['activeTab', 'clipboardWrite', 'scripting', 'storage'];
 const EXPECTED_HOST_PERMISSIONS = ['https://claude.ai/*'];
-// The hidden mic frame (SEC-EXT-1): only mic.html, only through a per-session URL.
-const EXPECTED_WAR = [{ resources: ['mic.html'], matches: ['http://*/*', 'https://*/*', 'file:///*'], use_dynamic_url: true }];
+// D2C's own frames in the overlay, only through a per-session URL: the hidden
+// mic frame (SEC-EXT-1) and the review sheet's message box (R3-EXT-1/2).
+const EXPECTED_WAR = [{ resources: ['mic.html', 'review.html'], matches: ['http://*/*', 'https://*/*', 'file:///*'], use_dynamic_url: true }];
 const warOk = (war) => JSON.stringify((war || []).map((w) => ({ resources: [...w.resources].sort(), matches: [...w.matches].sort(), use_dynamic_url: !!w.use_dynamic_url })))
   === JSON.stringify(EXPECTED_WAR.map((w) => ({ resources: [...w.resources].sort(), matches: [...w.matches].sort(), use_dynamic_url: w.use_dynamic_url })));
 
@@ -317,6 +318,18 @@ async function load(page, w = 1280, h = 800, { inject = true } = {}) {
   const { data } = await send('Page.captureScreenshot', { format: 'png' });
   if (inject) await evaluate(SRC + ';0');
   return data;
+}
+// Attribute values anywhere in the page, closed shadow roots included (CDP sees through them).
+async function shadowAttrs(attr, S = P) {
+  const { root } = await S.send('DOM.getDocument', { depth: -1, pierce: true });
+  const out = [];
+  const walk = (n) => {
+    const a = n.attributes || [];
+    for (let i = 0; i < a.length; i += 2) if (a[i] === attr) out.push(a[i + 1]);
+    (n.children || []).forEach(walk); (n.shadowRoots || []).forEach(walk);
+  };
+  walk(root);
+  return out;
 }
 const box = (sel) => evaluate(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
 
@@ -631,6 +644,21 @@ async function isolatedWorld() {
   await key('Escape');
   await sleep(250);
 
+  // R3-EXT-1: the words in the status pill are not text the page can search.
+  await evaluate(`(() => { const s = window.__drawToClaude._state; s.parts.push({ kind: 'text', text: 'zqxsecretword spoken note' }); s.interim = 'zqyinterimword'; return 0; })()`, iso);
+  await key('n');
+  await key('n'); // numbers off and on again: re-renders the pill
+  await sleep(100);
+  const pillWords = (await shadowAttrs('data-t')).join('|');
+  const pageFind = await evaluate(`(() => {
+    const f = (w) => { getSelection().removeAllRanges(); const r = window.find(w, false, false, true); getSelection().removeAllRanges(); return r; };
+    return { full: f('zqxsecretword'), prefix: f('zqxs'), interim: f('zqyinter'), pageText: f('Simple pricing') };
+  })()`);
+  check('R3-EXT-1: page window.find cannot match the live transcript in the status pill', pillWords.includes('zqxsecretword') && pillWords.includes('zqyinterimword')
+    && !pageFind.full && !pageFind.prefix && !pageFind.interim && pageFind.pageText, JSON.stringify({ pageFind, shown: pillWords.slice(0, 80) }));
+  await shot('ext-status-words.png', 100);
+  await evaluate(`(() => { const s = window.__drawToClaude._state; s.parts = []; s.interim = ''; return 0; })()`, iso);
+
   // Page CSS and DOM tampering (SEC-EXT-4).
   await evaluate(`(() => { const st = document.createElement('style'); st.id = 'evil'; st.textContent = 'html > div, div { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; display: none !important; transform: scale(0) !important; }'; document.head.append(st); return 0; })()`);
   await sleep(50);
@@ -702,7 +730,7 @@ async function realExtension() {
   check('manifest permissions equal expected set', JSON.stringify(sorted(m.permissions)) === JSON.stringify(sorted(EXPECTED_PERMISSIONS)), JSON.stringify(m.permissions));
   check('manifest host_permissions equal expected set', JSON.stringify(sorted(m.host_permissions)) === JSON.stringify(sorted(EXPECTED_HOST_PERMISSIONS)), JSON.stringify(m.host_permissions));
   check('manifest has no content_scripts', !m.content_scripts || m.content_scripts.length === 0);
-  check('SEC-EXT-1: manifest web_accessible_resources is only mic.html, with use_dynamic_url', warOk(m.web_accessible_resources), JSON.stringify(m.web_accessible_resources));
+  check('SEC-EXT-1: manifest web_accessible_resources is only mic.html and review.html, with use_dynamic_url', warOk(m.web_accessible_resources), JSON.stringify(m.web_accessible_resources));
   check('manifest keeps default extension CSP', !m.content_security_policy, JSON.stringify(m.content_security_policy));
   check('manifest has no externally_connectable', !m.externally_connectable);
 
@@ -868,7 +896,7 @@ async function realExtensionOnPage() {
     const headers = { 'content-type': 'text/html' };
     if (req.url.startsWith('/coep')) headers['cross-origin-embedder-policy'] = 'require-corp';
     res.writeHead(200, headers);
-    res.end('<!doctype html><title>site</title><p style="font:16px sans-serif;padding:40px">A web page.</p>');
+    res.end('<!doctype html><title>site</title><p style="font:16px sans-serif;padding:40px">A web page.</p>' + (req.url.startsWith('/spy') ? SPY_PAGE : ''));
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const origin = `http://127.0.0.1:${server.address().port}`;
@@ -1155,7 +1183,7 @@ async function realExtensionOnPage() {
       return out;
     };
     const close = () => browser.send('Target.closeTarget', { targetId: tid }).catch(() => {});
-    return { ev, ctx, space, micFrames, close };
+    return { S, ev, ctx, space, micFrames, close };
   };
   const closeGrantTabs = async () => {
     for (const t of (await browser.send('Target.getTargets')).targetInfos) if (t.url.includes('/grant.html')) await browser.send('Target.closeTarget', { targetId: t.targetId }).catch(() => {});
@@ -1174,6 +1202,22 @@ async function realExtensionOnPage() {
       const frames = await pg.micFrames();
       const r = await pg.space();
       check('NEW-EXT-2: COEP page: mic frame loads (credentialless retry) and reaches the grant step', frames.length === 1 && frames[0] === 'chrome-extension: api credentialless' && GRANT_TOAST.test(r.toast), JSON.stringify({ frames, r }));
+      // The review frame takes the same credentialless retry there.
+      await closeGrantTabs();
+      await pg.S.send('Page.bringToFront');
+      await pg.ev(`(() => { window.__drawToClaude._state.parts = [{ kind: 'text', text: 'coep words' }]; return 0; })()`, pg.ctx);
+      await pg.S.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await pg.S.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      let seen = null;
+      for (let i = 0; i < 40 && !seen?.value; i++) {
+        await sleep(100);
+        for (const t of (await browser.send('Target.getTargets')).targetInfos.filter((t) => t.type === 'iframe' && t.url.includes('/review.html#'))) {
+          const F = await browser.attach(t.targetId).catch(() => null);
+          const v = F && await F.send('Runtime.evaluate', { expression: `({ value: document.getElementById('msg')?.value, credentialless: window.credentialless === true })`, returnByValue: true }).catch(() => null);
+          if (v?.result?.value?.value) seen = v.result.value;
+        }
+      }
+      check('R3-EXT-1: COEP page: review frame loads (credentialless retry) with the words', seen?.value === 'coep words' && seen.credentialless, JSON.stringify(seen));
     }
     await pg.close();
     await closeGrantTabs();
@@ -1205,10 +1249,171 @@ async function realExtensionOnPage() {
       const r2 = await pg.space();
       check('NEW-EXT-2: refused mic frame: the next press fails at once', r2.toast === FRAME_TOAST && !r2.listening && r2.ms < 600, JSON.stringify(r2));
       check('NEW-EXT-2: refused mic frame: no grant tab opens', !(await browser.send('Target.getTargets')).targetInfos.some((t) => t.url.includes('/grant.html')));
+      // The review frame is refused here too: the sheet falls back to its own textarea.
+      await pg.S.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await pg.S.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      const t = Date.now();
+      let names = [];
+      while (Date.now() - t < 4000) {
+        const { root } = await pg.S.send('DOM.getDocument', { depth: -1, pierce: true });
+        names = [];
+        const walk = (n) => { names.push(n.nodeName); (n.children || []).forEach(walk); (n.shadowRoots || []).forEach(walk); };
+        walk(root);
+        if (names.includes('TEXTAREA')) break;
+        await sleep(100);
+      }
+      const ms = Date.now() - t;
+      check('R3-EXT-1: page that refuses the review frame gets the in-overlay message box (fallback) within 2.5s', names.includes('TEXTAREA') && !names.includes('IFRAME') && ms < 2500 && await pg.ev(`window.__drawToClaude._state.previewOpen`, pg.ctx), `${ms}ms`);
     }
     await pg.close();
   }
+
+  await reviewFrameChecks(openOn, swEval, origin, id);
   offCreated();
+}
+
+// The attacker side of the review frame checks (R3-EXT-1/2, SEC-EXT-3): a
+// page that registers its key listeners first and edits whatever is focused.
+const SPY_PAGE = `<script>
+window.__keys = [];
+for (const t of ['keydown', 'keyup', 'keypress', 'beforeinput', 'input', 'compositionstart']) {
+  window.addEventListener(t, (e) => window.__keys.push(t + ':' + (e.key ?? e.data ?? '')), true);
+  document.addEventListener(t, (e) => window.__keys.push('doc-' + t), true);
+}
+window.__execs = [];
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) window.__execs.push(document.execCommand('insertText', false, ' INJ_LISTENER'));
+}, true);
+</script>`;
+
+// =====================================================================
+// review sheet on a web page: the message box is D2C's own frame
+// (review.html), so the page can't see the keys, search or edit the words.
+// The service worker's sendToClaude is swapped for a recorder IN THE TEST
+// ONLY, so Send stops at the service worker with the text it was given.
+// =====================================================================
+async function reviewFrameChecks(openOn, swEval, origin, id) {
+  section('review frame on a web page (R3-EXT-1/2, SEC-EXT-3)');
+  const pg = await openOn(origin + '/spy');
+  if (!check('review frame: overlay opens on a page with key listeners', !!pg.ctx)) { await pg.close(); return; }
+  const { S, ev, ctx } = pg;
+  const press = async (k) => {
+    await S.send('Input.dispatchKeyEvent', { type: 'keyDown', ...k });
+    await S.send('Input.dispatchKeyEvent', { type: 'keyUp', ...k, text: undefined });
+    await sleep(80);
+  };
+  const ENTER = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' };
+  const ESC = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 };
+  const CMD_ENTER = { ...ENTER, modifiers: 4 };
+  const fEval = async (F, expression) => {
+    const r = await F.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    return r.result.value;
+  };
+  const reviewTargets = async () => (await browser.send('Target.getTargets')).targetInfos.filter((t) => t.type === 'iframe' && t.url.includes('/review.html#'));
+  // Opens the review with these words and waits for the frame to hold them, focused.
+  const openReview = async (words) => {
+    await ev(`(() => { const s = window.__drawToClaude._state; s.parts = [{ kind: 'text', text: ${JSON.stringify(words)} }]; return 0; })()`, ctx);
+    const want = await ev(`window.__drawToClaude._transcript()`, ctx);
+    const t = Date.now();
+    await press(ENTER);
+    let F, got;
+    while (Date.now() - t < 4000) {
+      for (const ti of await reviewTargets()) {
+        const S1 = await browser.attach(ti.targetId).catch(() => null);
+        const v = S1 && await fEval(S1, `({ value: document.getElementById('msg')?.value, focus: document.hasFocus() && document.activeElement?.id === 'msg' })`).catch(() => null);
+        if (v?.value === want && v.focus) { F = S1; got = v; break; }
+        got = v || got;
+      }
+      if (F) break;
+      await sleep(40);
+    }
+    return { F, want, ms: Date.now() - t, got };
+  };
+  const SECRET = 'zqxsecretword spoken note';
+
+  // Esc in the frame goes back to drawing; the overlay keeps its keys.
+  {
+    const r = await openReview(SECRET);
+    if (check('review frame: the words appear in D2C\'s review frame, focused', !!r.F, JSON.stringify({ ms: r.ms, got: r.got })))
+      info('review frame: Enter to words-in-frame', `${r.ms}ms`);
+    if (SHOTS) {
+      const { data } = await S.send('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(SHOTS, 'ext-review-frame.png'), Buffer.from(data, 'base64'));
+    }
+    const pageFind = await ev(`(() => {
+      const f = (w) => { getSelection().removeAllRanges(); const r = window.find(w, false, false, true); getSelection().removeAllRanges(); return r; };
+      return { full: f('zqxsecretword'), prefix: f('zqxs'), pageText: f('A web page') };
+    })()`);
+    check('R3-EXT-1: page window.find cannot match review text', !pageFind.full && !pageFind.prefix && pageFind.pageText, JSON.stringify(pageFind));
+
+    // Port checks: only D2C's own review frame, with this review's nonce, gets heard.
+    const reviewUrl = await ev(`chrome.runtime.getURL('review.html')`, ctx);
+    const nonce = r.F ? await fEval(r.F, `location.hash.slice(1)`) : '';
+    const spoof = (n) => `(async () => {
+      const t = await chrome.tabs.getCurrent();
+      const p = chrome.tabs.connect(t.id, { frameId: 0, name: 'd2c-review' });
+      let disconnected = false;
+      p.onDisconnect.addListener(() => { disconnected = true; });
+      p.postMessage({ type: 'hello', nonce: '${n}' });
+      p.postMessage({ type: 'text', text: 'INJ_PORT' });
+      p.postMessage({ type: 'value', id: 1, text: 'INJ_PORT' });
+      p.postMessage({ type: 'key', key: 'send' });
+      await new Promise((r) => setTimeout(r, 300));
+      return { disconnected };
+    })()`;
+    await swEval(`globalThis.__realSendToClaude ??= sendToClaude; globalThis.__sends = []; sendToClaude = async (m) => { __sends.push(m.text); return { ok: true }; }; 0`);
+    await ev(`(() => { const f = document.createElement('iframe'); f.id = 'rogue'; f.src = ${JSON.stringify(reviewUrl)} + '#11111111-1111-1111-1111-111111111111'; document.body.append(f); return 0; })()`);
+    let rogue;
+    for (let i = 0; i < 30 && !rogue; i++) { await sleep(100); rogue = (await reviewTargets()).find((t) => t.url.includes('#11111111')); }
+    const rogueRes = rogue ? await fEval(await browser.attach(rogue.targetId), spoof(nonce)) : null;
+    const wrongRes = r.F ? await fEval(r.F, spoof('22222222-2222-2222-2222-222222222222')) : null;
+    await swEval(`chrome.tabs.query({ url: '${origin}/spy' }).then(([t]) => { const p = chrome.tabs.connect(t.id, { frameId: 0, name: 'd2c-review' }); p.postMessage({ type: 'hello', nonce: '${nonce}' }); p.postMessage({ type: 'key', key: 'send' }); return 0; })`);
+    await sleep(400);
+    await ev(`document.getElementById('rogue')?.remove(); 0`);
+    const after = { sends: await swEval(`__sends.length`), preview: await ev(`window.__drawToClaude._state.previewOpen`, ctx), value: r.F ? await fEval(r.F, `document.getElementById('msg').value`) : null };
+    check('R3-EXT-2: review frame port rejects a page-made frame, a wrong nonce and other D2C contexts', !!rogue && rogueRes?.disconnected === true && wrongRes?.disconnected === true
+      && after.sends === 0 && after.preview && after.value === r.want, JSON.stringify({ rogue: !!rogue, rogueRes, wrongRes, after }));
+
+    await S.send('Page.bringToFront');
+    await press(ESC);
+    await sleep(250);
+    const st = await ev(`(() => { const s = window.__drawToClaude._state; return { open: s.open, preview: s.previewOpen }; })()`, ctx);
+    check('review flow: Esc in the review frame goes back to drawing', st.open && !st.preview, JSON.stringify(st));
+    await sleep(300);
+    check('review flow: review frame removed after the review closes', (await reviewTargets()).length === 0);
+    await press({ key: 'g', code: 'KeyG', windowsVirtualKeyCode: 71, text: 'g' });
+    check('review flow: keys reach the overlay again after the review closes', (await ev(`window.__drawToClaude._state.bg`, ctx)) !== 'white');
+  }
+
+  // Typing, the page's edit attempts, then Cmd+Enter in the frame.
+  {
+    const r = await openReview(SECRET);
+    await ev(`window.__keys.length = 0; window.__execs.length = 0; 0`);
+    if (r.F) {
+      await press({ key: 'q', code: 'KeyQ', windowsVirtualKeyCode: 81, text: 'q' });
+      await press({ key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90, text: 'z' });
+    }
+    const typed = r.F ? await fEval(r.F, `document.getElementById('msg').value`) : null;
+    const pageKeys = await ev(`window.__keys.slice()`);
+    check('SEC-EXT-3: page capture listener sees no keystrokes typed in the review box', typed === r.want + 'qz' && pageKeys.length === 0, JSON.stringify({ typed, pageKeys }));
+    const direct = await ev(`(() => {
+      const r = document.execCommand('insertText', false, ' INJ_DIRECT');
+      window.postMessage({ type: 'text', text: 'INJ_PM' }, '*');
+      window.postMessage({ type: 'value', id: 1, text: 'INJ_PM' }, '*');
+      return r;
+    })()`);
+    await swEval(`__sends = []; 0`);
+    await press(CMD_ENTER);
+    let sends = [];
+    for (let i = 0; i < 40 && !sends.length; i++) { await sleep(50); sends = await swEval(`__sends.slice()`); }
+    const st = await ev(`(() => { const s = window.__drawToClaude._state; return { open: s.open, preview: s.previewOpen }; })()`, ctx);
+    const execs = await ev(`window.__execs.slice()`);
+    check('R3-EXT-2: page execCommand and window messages cannot change the text that is sent', sends.length === 1 && !/INJ_/.test(sends[0]) && direct === false && execs.length === 0, JSON.stringify({ sends, direct, execs }));
+    check('review flow: Cmd+Enter in the review frame sends the edited text and closes', sends[0] === r.want + 'qz' && !st.open, JSON.stringify({ sends, st }));
+  }
+  await swEval(`sendToClaude = globalThis.__realSendToClaude; 0`);
+  await pg.close();
 }
 
 // =====================================================================
@@ -1368,10 +1573,10 @@ function staticChecks() {
   const m = JSON.parse(readFileSync(join(ext, 'manifest.json'), 'utf8'));
   check('manifest.json is MV3', m.manifest_version === 3);
   check('manifest.json permissions match expected set', JSON.stringify([...m.permissions].sort()) === JSON.stringify([...EXPECTED_PERMISSIONS].sort()), JSON.stringify(m.permissions));
-  check('SEC-EXT-1: manifest.json web_accessible_resources is only mic.html with use_dynamic_url', warOk(m.web_accessible_resources), JSON.stringify(m.web_accessible_resources));
+  check('SEC-EXT-1: manifest.json web_accessible_resources is only mic.html and review.html with use_dynamic_url', warOk(m.web_accessible_resources), JSON.stringify(m.web_accessible_resources));
   check('POL-5: manifest description does not lead with the Claude name', !/^Draw to Claude/i.test(m.description) && m.description.length <= 132, m.description);
   const pkg = readFileSync(join(root, 'tools', 'package.sh'), 'utf8');
-  check('package.sh ships the mic frame and grant page', ['mic.html', 'mic.js', 'grant.html', 'grant.js'].every((f) => pkg.includes(f)));
+  check('package.sh ships the mic frame, review frame and grant page', ['mic.html', 'mic.js', 'review.html', 'review.js', 'grant.html', 'grant.js'].every((f) => pkg.includes(f)));
   check('SEC-EXT-1: overlay.js only builds SpeechRecognition outside web pages', /if \(useMicFrame\) return new FrameRecognizer\(\)/.test(REAL_SRC) && (REAL_SRC.match(/new SR\(\)/g) || []).length === 1);
 }
 

@@ -65,7 +65,7 @@ final class NotchController: ObservableObject {
         self.panel = panel
         layout()
         refreshFullScreen()
-        if !hiddenForFullScreen { panel.orderFrontRegardless() }
+        updatePanel()
 
         // Mouse moves elsewhere arrive through the global monitor; moves over
         // our own panel (once it takes clicks) through the local one.
@@ -120,11 +120,25 @@ final class NotchController: ObservableObject {
         let hide = FullScreen.hidesIsland(showOverFullScreen: show, frontmostFullScreen: full)
         guard hide != hiddenForFullScreen else { return }
         hiddenForFullScreen = hide
-        if hide {
-            collapseNow()
-            panel.orderOut(nil)
-        } else {
+        // Start clean either way: no hover label, not dropped down unless a
+        // status line is still showing.
+        cancelCollapse()
+        hiddenByUser = false
+        hoverLabel = nil
+        if message == nil { setExpanded(false) }
+        panel.ignoresMouseEvents = !expanded || hide
+        updatePanel()
+    }
+
+    /// On screen unless hidden for a full-screen app; even then, in for as
+    /// long as a status line shows.
+    private func updatePanel() {
+        guard let panel else { return }
+        let want = FullScreen.panelVisible(hiddenForFullScreen: hiddenForFullScreen, showingMessage: message != nil)
+        if want, !panel.isVisible {
             panel.orderFrontRegardless()
+        } else if !want, panel.isVisible {
+            panel.orderOut(nil)
         }
     }
 
@@ -207,7 +221,8 @@ final class NotchController: ObservableObject {
         guard expanded != value else { return }
         expanded = value
         if !value, hoverLabel != nil { hoverLabel = nil }
-        panel?.ignoresMouseEvents = !value
+        // Over a full-screen app it's only a notice: no clicks.
+        panel?.ignoresMouseEvents = !value || hiddenForFullScreen
     }
 
     /// Buttons report hover here; only publish real changes.
@@ -220,12 +235,18 @@ final class NotchController: ObservableObject {
     func flash(_ text: String, seconds: Double = 5) {
         message = text
         setExpanded(true)
+        updatePanel() // in briefly, even over a full-screen app
         messageTask?.cancel()
         messageTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, let self else { return }
             self.message = nil
-            self.pointerMoved() // fold if the pointer isn't on it
+            if self.hiddenForFullScreen {
+                self.setExpanded(false)
+                self.updatePanel()
+            } else {
+                self.pointerMoved() // fold if the pointer isn't on it
+            }
         }
     }
 
@@ -233,6 +254,7 @@ final class NotchController: ObservableObject {
         message = nil
         messageTask?.cancel()
         setExpanded(false)
+        updatePanel()
     }
 
     /// The Hide button: fold away now and ignore the hover until the pointer leaves.
@@ -257,6 +279,12 @@ enum FullScreen {
     /// full-screen app is in front.
     static func hidesIsland(showOverFullScreen: Bool, frontmostFullScreen: Bool) -> Bool {
         !showOverFullScreen && frontmostFullScreen
+    }
+
+    /// Whether the island's panel is on screen: always, except while hidden
+    /// for a full-screen app, and then only while a status line shows.
+    static func panelVisible(hiddenForFullScreen: Bool, showingMessage: Bool) -> Bool {
+        !hiddenForFullScreen || showingMessage
     }
 
     /// Window-list bounds have a top-left origin on the primary display;

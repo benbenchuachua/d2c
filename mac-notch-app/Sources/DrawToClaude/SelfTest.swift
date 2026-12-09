@@ -228,6 +228,11 @@ enum SelfTest {
         }
         check("full screen + off: hidden", FullScreen.hidesIsland(showOverFullScreen: false, frontmostFullScreen: true))
         check("full screen + on: shown", !FullScreen.hidesIsland(showOverFullScreen: true, frontmostFullScreen: true))
+        check("panel: in normally, out when hidden, in for a message",
+              FullScreen.panelVisible(hiddenForFullScreen: false, showingMessage: false)
+              && FullScreen.panelVisible(hiddenForFullScreen: false, showingMessage: true)
+              && !FullScreen.panelVisible(hiddenForFullScreen: true, showingMessage: false)
+              && FullScreen.panelVisible(hiddenForFullScreen: true, showingMessage: true))
         check("not full screen: shown", !FullScreen.hidesIsland(showOverFullScreen: false, frontmostFullScreen: false)
               && !FullScreen.hidesIsland(showOverFullScreen: true, frontmostFullScreen: false))
         // A 1512x982 notched primary screen (32pt strip) and a 1920x1080
