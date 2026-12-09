@@ -11,26 +11,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var targetAppItem: NSMenuItem!
     private var targetWebItem: NSMenuItem!
     private var autoPasteItem: NSMenuItem!
+    private var fullScreenItem: NSMenuItem!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        notch = NotchController()
-        notch.onMarkup = { [weak self] in self?.startOverlay(.screen) }
-        notch.onCanvas = { [weak self] in self?.startOverlay(.blank) }
-        notch.onMenu = { [weak self] in self?.statusItem.button?.performClick(nil) }
-
-        // Test modes return before the overlay controller (and its audio
-        // engine) exists: no capture, no mic, no speech, no hotkeys.
+        // Test modes return before anything goes on screen: the notch
+        // controller they get has no panel, and there's no overlay controller
+        // (or audio engine), capture, mic, speech, hotkeys or menu bar item.
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--selftest"), i + 1 < args.count {
-            let notch = self.notch!
+            let notch = NotchController(onScreen: false)
             Task { await SelfTest.run(outDir: args[i + 1], notch: notch) }
             return
         }
         if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
-            let notch = self.notch!
+            let notch = NotchController(onScreen: false)
             Task { await SelfTest.renderViews(outDir: args[i + 1], notch: notch) }
             return
         }
+
+        notch = NotchController()
+        notch.onMarkup = { [weak self] in self?.startOverlay(.screen) }
+        notch.onCanvas = { [weak self] in self?.startOverlay(.blank) }
+        notch.onMenu = { [weak self] in self?.statusItem.button?.performClick(nil) }
 
         overlay.onStatus = { [weak self] message in self?.notch.flash(message) }
 
@@ -79,10 +81,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         targetAppItem = item("Send to the Claude app", #selector(targetApp))
         targetWebItem = item("Send to claude.ai in the browser", #selector(targetWeb))
-        autoPasteItem = item("Paste automatically", #selector(toggleAutoPaste))
+        // claude.ai is never auto-pasted into (D2C can't see the tab), so the
+        // item names the one target it applies to.
+        autoPasteItem = item("Paste automatically (Claude app)", #selector(toggleAutoPaste))
         menu.addItem(targetAppItem)
         menu.addItem(targetWebItem)
         menu.addItem(autoPasteItem)
+        fullScreenItem = item("Show over full-screen apps", #selector(toggleFullScreen))
+        menu.addItem(fullScreenItem)
         menu.addItem(.separator())
         menu.addItem(item("Allow Screen Recording…", #selector(openScreenRecording)))
         menu.addItem(item("Allow Accessibility (for auto-paste)…", #selector(openAccessibility)))
@@ -105,8 +111,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         targetAppItem.isEnabled = ClaudeHandoff.claudeAppURL != nil
         autoPasteItem.state = handoff.autoPaste ? .on : .off
         autoPasteItem.title = AXIsProcessTrusted() || !handoff.autoPaste
-            ? "Paste automatically"
-            : "Paste automatically (needs Accessibility)"
+            ? "Paste automatically (Claude app)"
+            : "Paste automatically (Claude app, needs Accessibility)"
+        fullScreenItem.state = FullScreen.showOver() ? .on : .off
     }
 
     @objc private func markUp() { startOverlay(.screen) }
@@ -117,6 +124,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleAutoPaste() {
         handoff.autoPaste.toggle()
         if handoff.autoPaste && !AXIsProcessTrusted() { ClaudeHandoff.requestAccessibility() }
+    }
+    @objc private func toggleFullScreen() {
+        FullScreen.setShowOver(!FullScreen.showOver())
+        notch.refreshFullScreen()
     }
     @objc private func openScreenRecording() {
         ScreenCapture.requestPermission()

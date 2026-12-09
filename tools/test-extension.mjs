@@ -53,7 +53,7 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const EXPECTED_PERMISSIONS = ['activeTab', 'clipboardWrite', 'scripting', 'storage'];
 const EXPECTED_HOST_PERMISSIONS = ['https://claude.ai/*'];
 // The hidden mic frame (SEC-EXT-1): only mic.html, only through a per-session URL.
-const EXPECTED_WAR = [{ resources: ['mic.html'], matches: ['http://*/*', 'https://*/*'], use_dynamic_url: true }];
+const EXPECTED_WAR = [{ resources: ['mic.html'], matches: ['http://*/*', 'https://*/*', 'file:///*'], use_dynamic_url: true }];
 const warOk = (war) => JSON.stringify((war || []).map((w) => ({ resources: [...w.resources].sort(), matches: [...w.matches].sort(), use_dynamic_url: !!w.use_dynamic_url })))
   === JSON.stringify(EXPECTED_WAR.map((w) => ({ resources: [...w.resources].sort(), matches: [...w.matches].sort(), use_dynamic_url: w.use_dynamic_url })));
 
@@ -76,6 +76,7 @@ function section(title) { console.log(`\n== ${title} ==`); }
 // ---------- Chrome ----------
 const profile = mkdtempSync(join(tmpdir(), 'd2c-test-'));
 let extCopyDir = null; // test copy of the extension (extra host permission), see realExtensionOnPage
+const extraChromes = []; // pipe-only Chromes started by realSpeech: { proc, profile }
 let server = null;
 let W = 1280, H = 800;
 // fd 3/4 carry a second CDP connection (--remote-debugging-pipe): only the
@@ -103,12 +104,20 @@ async function cleanup() {
     if (!chromeExited) { chrome.kill('SIGKILL'); await Promise.race([chromeExit, sleep(1000)]); }
   }
   try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {}
+  for (const x of extraChromes) {
+    if (x.proc.exitCode == null) { x.proc.kill('SIGKILL'); await Promise.race([x.exited, sleep(1000)]); }
+    try { rmSync(x.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {}
+  }
   if (extCopyDir) try { rmSync(extCopyDir, { recursive: true, force: true }); } catch {}
   try { server?.close(); } catch {}
 }
 function cleanupSync() {
   if (!chromeExited) try { chrome.kill('SIGKILL'); } catch {}
   try { rmSync(profile, { recursive: true, force: true }); } catch {}
+  for (const x of extraChromes) {
+    try { if (x.proc.exitCode == null) x.proc.kill('SIGKILL'); } catch {}
+    try { rmSync(x.profile, { recursive: true, force: true }); } catch {}
+  }
   if (extCopyDir) try { rmSync(extCopyDir, { recursive: true, force: true }); } catch {}
 }
 process.on('exit', cleanupSync);
@@ -751,10 +760,91 @@ async function realExtension() {
 }
 
 // =====================================================================
+// attach step (NEW-EXT-3) on fake claude-like pages. attachToClaude only runs
+// on https://claude.ai, so this takes the shipped source from the service
+// worker and, IN THE TEST ONLY, swaps its origin check for `false` before
+// running it in a local page's main world. Nothing in the extension changes.
+// Each page logs which attach events reached it and how many thumbnails it
+// showed, so a second (duplicate) attach is visible.
+// =====================================================================
+const CLAUDE_LIKE = `<!doctype html><meta charset="utf-8"><title>claude-like</title>
+<main id="conv"><p>Earlier message about drawing-123.png</p></main>
+<fieldset id="box"><div id="thumbs"></div>
+<div class="ProseMirror" contenteditable="true"><p><br></p></div>
+<div id="tools"><button aria-label="Attach">+</button></div></fieldset>
+<script>
+const cfg = JSON.parse(decodeURIComponent(location.hash.slice(1)));
+window.__events = []; window.__thumbs = 0;
+const blob = () => URL.createObjectURL(new Blob(['x'], { type: 'image/png' }));
+function add(kind) {
+  const t = document.getElementById('thumbs');
+  if (kind === 'img') { const i = document.createElement('img'); i.src = blob(); t.append(i); }
+  else if (kind === 'remove') { const d = document.createElement('div'); d.innerHTML = '<span>image</span><button aria-label="Remove file">x</button>'; t.append(d); }
+  else if (kind === 'testid') { const d = document.createElement('div'); d.setAttribute('data-testid', 'file-thumbnail'); d.innerHTML = '<span>image</span>'; t.append(d); }
+  else if (kind === 'spinner') { const d = document.createElement('div'); d.className = 'uploading'; t.append(d); return; }
+  else return;
+  window.__thumbs++;
+}
+// Something unrelated appears in the conversation (a blob image) whenever the page is poked.
+const noise = () => { if (cfg.noise) setTimeout(() => { const i = document.createElement('img'); i.src = blob(); document.getElementById('conv').append(i); }, 50); };
+if (cfg.input) {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.setAttribute('data-testid', 'file-upload'); inp.hidden = true;
+  document.getElementById('tools').append(inp);
+  inp.addEventListener('change', () => { if (!inp.files.length) return; window.__events.push('change'); noise(); setTimeout(() => { add(cfg.input); inp.value = ''; }, 150); });
+}
+document.addEventListener('paste', (e) => { if (!e.clipboardData?.files.length) return; window.__events.push('paste'); e.preventDefault(); noise(); setTimeout(() => add(cfg.paste), 150); }, true);
+document.addEventListener('drop', (e) => { if (!e.dataTransfer?.files.length) return; window.__events.push('drop'); e.preventDefault(); setTimeout(() => add(cfg.drop), 150); }, true);
+</script>`;
+
+async function attachScenarios() {
+  section('attach step on fake claude-like pages (NEW-EXT-3)');
+  const shipped = globalThis.__attachSrc;
+  if (!shipped) { skip('attach scenarios', 'attachToClaude source unavailable (real extension section skipped)'); return; }
+  const GUARD = "location.origin !== 'https://claude.ai'";
+  if (!check('attach source has exactly one claude.ai origin guard', shipped.split(GUARD).length === 2)) return;
+  const testOnly = shipped.replace(GUARD, 'false');
+  const scenarios = [
+    // name, page config, expected
+    ['file input works: no second try', { input: 'img', paste: 'img', drop: 'img' }, { ok: true, method: 'file-input', confirmed: true, events: ['change'], thumbs: 1 }],
+    ['conversation changes are not taken as an attach', { input: 'none', paste: 'remove', drop: 'img', noise: true }, { ok: true, method: 'paste', confirmed: true, events: ['change', 'paste'], thumbs: 1 }],
+    ['upload in progress (box changed): no second try', { input: 'spinner', paste: 'img', drop: 'img' }, { ok: true, method: 'file-input', confirmed: false, events: ['change'], thumbs: 0 }],
+    ['no file input: paste, then drop', { paste: 'none', drop: 'testid' }, { ok: true, method: 'drop', confirmed: true, events: ['paste', 'drop'], thumbs: 1 }],
+    ['nothing works: one fallback at most', { input: 'none', paste: 'none', drop: 'img' }, { ok: false, events: ['change', 'paste'], thumbs: 0 }],
+  ];
+  const runs = scenarios.map(async ([name, cfg, want]) => {
+    const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
+    const S = await browser.attach(targetId);
+    await S.send('Page.enable');
+    const loaded = S.once('Page.loadEventFired');
+    await S.send('Page.navigate', { url: 'data:text/html;charset=utf-8,' + encodeURIComponent(CLAUDE_LIKE) + '#' + encodeURIComponent(JSON.stringify(cfg)) });
+    await loaded;
+    const ev = async (expression) => {
+      const r = await S.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, 30000);
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+      return r.result.value;
+    };
+    const result = await ev(`(${testOnly})('data:image/png;base64,iVBORw0KGgo=', 'my words')`);
+    await sleep(400); // a late handler would show up here
+    const page = await ev(`({ events: window.__events, thumbs: window.__thumbs, text: document.querySelector('.ProseMirror').textContent })`);
+    await browser.send('Target.closeTarget', { targetId }).catch(() => {});
+    return { name, want, result, page };
+  });
+  for (const { name, want, result, page } of await Promise.all(runs)) {
+    const ok = result?.ok === want.ok && (!want.ok || (result.method === want.method && result.confirmed === want.confirmed))
+      && JSON.stringify(page.events) === JSON.stringify(want.events) && page.thumbs === want.thumbs && page.text.includes('my words');
+    check(`NEW-EXT-3: ${name}`, ok, JSON.stringify({ result, page }));
+  }
+}
+
+// =====================================================================
 // real extension on a web page. Starting the overlay needs a toolbar click
 // (activeTab), which CDP can't make, so this loads a TEST COPY of the
 // extension with one extra host permission for http://127.0.0.1/* and calls
 // the service worker's start() directly. Everything else is the shipped code.
+// The copy can also inject into http://localhost and file:// pages, and its
+// mic frame is web-accessible on http://127.0.0.1, https and file:// but NOT
+// on http://localhost, so a localhost page stands in for any page where
+// Chrome refuses the frame (NEW-EXT-2 fast failure).
 // =====================================================================
 async function realExtensionOnPage() {
   section('real extension on a web page (test copy, +127.0.0.1 host permission)');
@@ -764,7 +854,8 @@ async function realExtensionOnPage() {
   extCopyDir = mkdtempSync(join(tmpdir(), 'd2c-ext-copy-'));
   cpSync(ext, extCopyDir, { recursive: true, filter: (src) => !src.includes(`${ext}/dev`) });
   const man = JSON.parse(readFileSync(join(extCopyDir, 'manifest.json'), 'utf8'));
-  man.host_permissions.push('http://127.0.0.1/*');
+  man.host_permissions.push('http://127.0.0.1/*', 'http://localhost/*', 'file:///*');
+  man.web_accessible_resources[0].matches = man.web_accessible_resources[0].matches.map((m) => m === 'http://*/*' ? 'http://127.0.0.1/*' : m);
   writeFileSync(join(extCopyDir, 'manifest.json'), JSON.stringify(man, null, 2));
   let id;
   try {
@@ -773,7 +864,12 @@ async function realExtensionOnPage() {
     skip('real extension on a web page', `Extensions.loadUnpacked unavailable: ${e.message}`);
     return;
   }
-  server = createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>site</title><p style="font:16px sans-serif;padding:40px">A web page.</p>'); });
+  server = createServer((req, res) => {
+    const headers = { 'content-type': 'text/html' };
+    if (req.url.startsWith('/coep')) headers['cross-origin-embedder-policy'] = 'require-corp';
+    res.writeHead(200, headers);
+    res.end('<!doctype html><title>site</title><p style="font:16px sans-serif;padding:40px">A web page.</p>');
+  });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const origin = `http://127.0.0.1:${server.address().port}`;
 
@@ -854,6 +950,63 @@ async function realExtensionOnPage() {
     await browser.send('Target.closeTarget', { targetId: grant.targetId }).catch(() => {});
   }
 
+  // SEC-EXT-1: only D2C's own frame, with the nonce the content script gave
+  // it, can feed words in. M turns the mic on (it fails for lack of a grant,
+  // but the recognizer stays current, so accepted words would show up).
+  await T.send('Page.bringToFront');
+  await T.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'm', code: 'KeyM', windowsVirtualKeyCode: 77, text: 'm' });
+  await T.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'm', code: 'KeyM', windowsVirtualKeyCode: 77 });
+  await sleep(400);
+  const wordsNow = () => tEval(`JSON.stringify(window.__drawToClaude._state.parts) + window.__drawToClaude._transcript()`, d2c);
+  const realFrame = (await browser.send('Target.getTargets')).targetInfos.find((t) => t.type === 'iframe' && t.url.includes('/mic.html#'));
+  const RF = realFrame && await browser.attach(realFrame.targetId);
+  const fEval = async (S, expression) => {
+    const r = await S.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    return r.result.value;
+  };
+  // From inside a frame: open a port to the tab's top frame, say hello, send words.
+  const spoof = (nonce, word) => `(async () => {
+    const t = await chrome.tabs.getCurrent();
+    const p = chrome.tabs.connect(t.id, { frameId: 0, name: 'd2c-mic' });
+    let disconnected = false;
+    p.onDisconnect.addListener(() => { disconnected = true; });
+    p.postMessage({ type: 'hello', nonce: '${nonce}' });
+    p.postMessage({ type: 'result', resultIndex: 0, length: 1, items: [['${word}', true]] });
+    await new Promise((r) => setTimeout(r, 300));
+    return { disconnected };
+  })()`;
+  if (check('SEC-EXT-1: real mic frame found for the port checks', !!RF)) {
+    const nonce = await fEval(RF, `location.hash.slice(1)`);
+    // 1. A page-made frame from the (assumed leaked) per-session URL, real nonce in hello.
+    await tEval(`(() => { const f = document.createElement('iframe'); f.id = 'rogue'; f.src = '${frameUrl}#11111111-1111-1111-1111-111111111111'; document.body.append(f); return 0; })()`);
+    let rogue;
+    for (let i = 0; i < 30 && !rogue; i++) {
+      await sleep(100);
+      rogue = (await browser.send('Target.getTargets')).targetInfos.find((t) => t.type === 'iframe' && t.url.includes('/mic.html#11111111'));
+    }
+    let rogueRes = null;
+    if (rogue) { const RG = await browser.attach(rogue.targetId); rogueRes = await fEval(RG, spoof(nonce, 'INJ_ROGUE')); }
+    await sleep(200);
+    const w1 = await wordsNow();
+    check('SEC-EXT-1: page-made frame from a leaked URL is disconnected and cannot inject words', !!rogue && rogueRes?.disconnected === true && !w1.includes('INJ_ROGUE'), JSON.stringify({ rogue: !!rogue, rogueRes, words: w1.slice(0, 80) }));
+    await tEval(`document.getElementById('rogue')?.remove(); 0`);
+    // 2. The real frame with a wrong hello nonce.
+    const wrong = await fEval(RF, spoof('22222222-2222-2222-2222-222222222222', 'INJ_WRONG_NONCE'));
+    await sleep(200);
+    const w2 = await wordsNow();
+    check('SEC-EXT-1: real frame with a wrong hello nonce is disconnected and cannot inject words', wrong.disconnected && !w2.includes('INJ_WRONG_NONCE'), JSON.stringify({ wrong, words: w2.slice(0, 80) }));
+    // 3. Another D2C context (the service worker) with the real nonce.
+    await swEval(`chrome.tabs.query({ url: '${origin}/*' }).then(([t]) => { const p = chrome.tabs.connect(t.id, { frameId: 0, name: 'd2c-mic' }); p.postMessage({ type: 'hello', nonce: '${nonce}' }); p.postMessage({ type: 'result', resultIndex: 0, length: 1, items: [['INJ_SW', true]] }); return 0; })`);
+    await sleep(400);
+    check('SEC-EXT-1: a port from the service worker cannot inject words', !(await wordsNow()).includes('INJ_SW'));
+    // 4. Positive control: the real frame with the real nonce is accepted.
+    const good = await fEval(RF, spoof(nonce, 'POSITIVE_CONTROL'));
+    await sleep(200);
+    const w4 = await wordsNow();
+    check('SEC-EXT-1: positive control: real frame with the right nonce is accepted', !good.disconnected && w4.includes('POSITIVE_CONTROL'), JSON.stringify({ good, words: w4.slice(0, 80) }));
+  }
+
   // Window messages are never trusted: the page can't inject words.
   await tEval(`(() => {
     const m = { type: 'result', resultIndex: 0, length: 1, items: [['INJECTED', true]] };
@@ -877,13 +1030,39 @@ async function realExtensionOnPage() {
   const before = created.length;
   const badImg = await tEval(`chrome.runtime.sendMessage({ type: 'dtc:send', image: 'javascript:alert(1)', text: 'x' })`, d2c);
   await sleep(300);
-  check('SEC-EXT-6: dtc:send from a page with a bad image is refused, no tab opens', badImg?.reason === 'bad-request' && !created.slice(before).some((t) => t.url.includes('claude.ai')), JSON.stringify(badImg));
+  check('SEC-EXT-6: dtc:send from the content script with a bad image is refused, no tab opens', badImg?.reason === 'bad-request' && !created.slice(before).some((t) => t.url.includes('claude.ai')), JSON.stringify(badImg));
 
   // SEC-EXT-7: the injected attach function refuses any origin but claude.ai.
   const src = globalThis.__attachSrc || await swEval(`attachToClaude.toString()`);
   const kids = await tEval(`document.documentElement.children.length`);
   const res = await tEval(`(${src})('data:image/png;base64,iVBORw0KGgo=', 'hello')`);
   check('SEC-EXT-7: attachToClaude on a non-claude origin returns wrong-origin', res?.ok === false && res.reason === 'wrong-origin' && (await tEval(`document.documentElement.children.length`)) === kids, JSON.stringify(res));
+  // SEC-EXT-7: the service worker reads the tab's URL again right before it
+  // injects. Hand sendToClaude a stale tab record that says claude.ai for
+  // this 127.0.0.1 tab: it must stop before calling executeScript.
+  const recheck = await swEval(`(async () => {
+    const [t] = await chrome.tabs.query({ url: '${origin}/*' });
+    const real = chrome.scripting.executeScript;
+    let injected = 0;
+    chrome.scripting.executeScript = (...a) => { injected++; return real.apply(chrome.scripting, a); };
+    try {
+      const r = await sendToClaude({ image: 'data:image/png;base64,iVBORw0KGgo=', text: 'x' }, { tab: { ...t, url: 'https://claude.ai/chat/stale' } });
+      return { r, injected };
+    } finally { chrome.scripting.executeScript = real; }
+  })()`);
+  check('SEC-EXT-7: service worker re-checks the tab URL and does not inject into a tab that left claude.ai', recheck?.r?.reason === 'wrong-origin' && recheck.injected === 0, JSON.stringify(recheck));
+  await T.send('Page.bringToFront');
+
+  // NEW-EXT-1: many mic-setup requests at once open one grant tab.
+  const g0 = created.length;
+  await tEval(`Promise.all(Array.from({ length: 10 }, () => chrome.runtime.sendMessage({ type: 'dtc:mic-setup' }).catch(() => 0))).then(() => 0)`, d2c);
+  await sleep(600);
+  await tEval(`Promise.all(Array.from({ length: 10 }, () => chrome.runtime.sendMessage({ type: 'dtc:mic-setup' }).catch(() => 0))).then(() => 0)`, d2c);
+  await sleep(600);
+  const grants = created.slice(g0).filter((t) => t.url.includes('/grant.html'));
+  check('NEW-EXT-1: 10 concurrent mic-setup requests (twice) open one grant tab', grants.length === 1, `${grants.length} grant tabs`);
+  for (const g of grants) await browser.send('Target.closeTarget', { targetId: g.targetId }).catch(() => {});
+  await T.send('Page.bringToFront');
 
   // PERF-9: canvas fallback with a screenshot over the 10 MB session quota,
   // and stale one-time keys cleared.
@@ -910,8 +1089,275 @@ async function realExtensionOnPage() {
     gone = (await browser.send('Target.getTargets')).targetInfos.filter((t) => t.type === 'iframe' && t.url.includes('/mic.html#')).length;
   }
   check('SEC-EXT-1: mic frame removed when the overlay closes', !stillOpen && gone === 0, `open: ${stillOpen}, frames left: ${gone}`);
-  offCreated();
   await browser.send('Target.closeTarget', { targetId }).catch(() => {});
+
+  // NEW-EXT-2: the mic frame on other kinds of pages.
+  const openOn = async (url) => {
+    const { targetId: tid } = await browser.send('Target.createTarget', { url: 'about:blank' });
+    const S = await browser.attach(tid);
+    const cs = [];
+    S.on((msg) => { if (msg.method === 'Runtime.executionContextCreated') cs.push(msg.params.context); });
+    await S.send('Runtime.enable');
+    await S.send('Page.enable');
+    await S.send('DOM.enable');
+    { const l = S.once('Page.loadEventFired'); await S.send('Page.navigate', { url }); await l; }
+    await S.send('Page.bringToFront');
+    const ev = async (expression, contextId) => {
+      const r = await S.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, ...(contextId ? { contextId } : {}) });
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+      return r.result.value;
+    };
+    const tabUrl = url.replace(/#.*/, '');
+    await swEval(`chrome.tabs.query({}).then((ts) => start(ts.find((t) => t.url === ${JSON.stringify(tabUrl)}), 'blank'))`);
+    let ctx;
+    for (let i = 0; i < 60 && !ctx; i++) {
+      ctx = cs.filter((c) => c.auxData?.type === 'isolated' && c.origin === `chrome-extension://${id}`).at(-1)?.id;
+      if (ctx && !(await ev(`window.__drawToClaude?._state.open === true`, ctx).catch(() => false))) ctx = undefined;
+      if (!ctx) await sleep(50);
+    }
+    if (ctx && await ev(`window.__drawToClaude._state.keysOpen`, ctx)) {
+      await S.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      await S.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    }
+    // The overlay's toast, read through the closed shadow root with CDP.
+    const toast = async () => {
+      const { root } = await S.send('DOM.getDocument', { depth: -1, pierce: true });
+      let text = '';
+      const walk = (n) => {
+        const a = n.attributes || [], i = a.indexOf('class');
+        if (i >= 0 && /\btoast\b/.test(a[i + 1]) && !/\bhidden\b/.test(a[i + 1])) text = (n.children || []).map((c) => c.nodeValue || '').join('');
+        (n.children || []).forEach(walk); (n.shadowRoots || []).forEach(walk);
+      };
+      walk(root);
+      return text;
+    };
+    // Hold Space until listening stops (or 6s); returns ms and the toast.
+    const space = async () => {
+      const t = Date.now();
+      await S.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' });
+      let listening = true;
+      while (listening && Date.now() - t < 6000) { await sleep(25); listening = await ev(`window.__drawToClaude._state.listening`, ctx); }
+      const ms = Date.now() - t;
+      const msg = await toast();
+      await S.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+      await sleep(400);
+      return { ms, toast: msg, listening };
+    };
+    const micFrames = async () => {
+      const out = [];
+      for (const t of (await browser.send('Target.getTargets')).targetInfos.filter((t) => t.type === 'iframe' && t.url.includes('/mic.html#'))) {
+        try {
+          const F = await browser.attach(t.targetId);
+          const r = await F.send('Runtime.evaluate', { expression: `location.protocol + (typeof chrome !== 'undefined' && !!chrome.tabs ? ' api' : '') + (window.credentialless ? ' credentialless' : '')`, returnByValue: true });
+          out.push(r.result.value);
+        } catch { out.push('detached'); }
+      }
+      return out;
+    };
+    const close = () => browser.send('Target.closeTarget', { targetId: tid }).catch(() => {});
+    return { ev, ctx, space, micFrames, close };
+  };
+  const closeGrantTabs = async () => {
+    for (const t of (await browser.send('Target.getTargets')).targetInfos) if (t.url.includes('/grant.html')) await browser.send('Target.closeTarget', { targetId: t.targetId }).catch(() => {});
+  };
+  // The frame worked when the overlay asks for D2C's own permission (headless
+  // Chrome answers the grant tab's prompt with "block", so either line).
+  const GRANT_TOAST = /^(D2C needs the microphone|Microphone is blocked for D2C)/;
+  const FRAME_TOAST = "Couldn't start the microphone on this page. Type in the review step instead.";
+
+  // A page with COEP require-corp refuses the normal frame; the overlay's
+  // second (credentialless) frame loads, so the normal grant path runs.
+  {
+    const pg = await openOn(origin + '/coep');
+    if (check('NEW-EXT-2: overlay opens on a COEP require-corp page', !!pg.ctx)) {
+      await sleep(1600);
+      const frames = await pg.micFrames();
+      const r = await pg.space();
+      check('NEW-EXT-2: COEP page: mic frame loads (credentialless retry) and reaches the grant step', frames.length === 1 && frames[0] === 'chrome-extension: api credentialless' && GRANT_TOAST.test(r.toast), JSON.stringify({ frames, r }));
+    }
+    await pg.close();
+    await closeGrantTabs();
+  }
+
+  // A file:// page (the person turned on "Allow access to file URLs").
+  {
+    const dir = join(profile, 'd2c-file-page');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'page.html'), '<!doctype html><title>file</title><p>A local file.</p>');
+    const pg = await openOn(pathToFileURL(join(dir, 'page.html')).href);
+    if (check('NEW-EXT-2: overlay opens on a file:// page', !!pg.ctx)) {
+      await sleep(600);
+      const frames = await pg.micFrames();
+      const r = await pg.space();
+      check('NEW-EXT-2: file:// page: mic frame loads and reaches the grant step', frames.length === 1 && frames[0] === 'chrome-extension: api' && GRANT_TOAST.test(r.toast), JSON.stringify({ frames, r }));
+    }
+    await pg.close();
+    await closeGrantTabs();
+  }
+
+  // A page where Chrome refuses the frame both times: the toast comes fast,
+  // not after the 5s last-resort wait, and the next press fails at once.
+  {
+    const pg = await openOn(`http://localhost:${server.address().port}/blocked`);
+    if (check('NEW-EXT-2: overlay opens on a page that refuses the mic frame', !!pg.ctx)) {
+      const r1 = await pg.space();
+      check('NEW-EXT-2: refused mic frame: toast within 2.5s of Space', r1.toast === FRAME_TOAST && !r1.listening && r1.ms < 2500, JSON.stringify(r1));
+      const r2 = await pg.space();
+      check('NEW-EXT-2: refused mic frame: the next press fails at once', r2.toast === FRAME_TOAST && !r2.listening && r2.ms < 600, JSON.stringify(r2));
+      check('NEW-EXT-2: refused mic frame: no grant tab opens', !(await browser.send('Target.getTargets')).targetInfos.some((t) => t.url.includes('/grant.html')));
+    }
+    await pg.close();
+  }
+  offCreated();
+}
+
+// =====================================================================
+// real speech through the mic frame. A second, pipe-only Chrome (no CDP
+// port) with its own throwaway profile: the test copy is loaded once, Chrome
+// is closed, a stored "Allow" for the microphone is written into that
+// profile's Preferences for D2C's own origin ONLY (chrome-extension://<id>),
+// and Chrome is started again with --use-fake-device-for-media-stream (a
+// built-in test tone and speech clip, never the real microphone; no
+// fake-UI flag, so nothing is auto-approved). Words come from Google's
+// speech service over the network, so only the permission and listening
+// state must hold; the words themselves are reported, or SKIPped offline.
+// =====================================================================
+async function launchPipeChrome(prof, extra = []) {
+  const proc = spawn(CHROME, [
+    '--headless=new', `--user-data-dir=${prof}`, '--remote-debugging-pipe', '--enable-unsafe-extension-debugging',
+    '--window-size=1280,800', '--no-first-run', '--no-default-browser-check', '--disable-sync', '--disable-component-update',
+    ...extra, 'about:blank'
+  ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  const x = { proc, profile: prof, exited: new Promise((r) => proc.on('exit', r)) };
+  extraChromes.push(x);
+  const shim = { send: (str) => proc.stdio[3].write(str + '\0'), close() {} };
+  proc.stdio[3].on('error', () => {});
+  const cdp = new CDP(shim);
+  let buf = '';
+  proc.stdio[4].on('data', (d) => {
+    buf += d;
+    let i;
+    while ((i = buf.indexOf('\0')) >= 0) { const data = buf.slice(0, i); buf = buf.slice(i + 1); shim.onmessage({ data }); }
+  });
+  x.cdp = cdp;
+  x.close = async () => {
+    await cdp.send('Browser.close', {}, undefined, 5000).catch(() => {});
+    await Promise.race([x.exited, sleep(5000)]);
+    if (proc.exitCode == null) { proc.kill('SIGKILL'); await Promise.race([x.exited, sleep(1000)]); }
+  };
+  return x;
+}
+
+async function realSpeech() {
+  section('real speech: stored grant for D2C only, fake audio device (test copy)');
+  if (!extCopyDir || !server) { skip('real speech', 'test copy or page server unavailable'); return; }
+  const prof = mkdtempSync(join(tmpdir(), 'd2c-speech-'));
+  let c = await launchPipeChrome(prof);
+  let id;
+  try {
+    ({ id } = await c.cdp.send('Extensions.loadUnpacked', { path: extCopyDir }));
+  } catch (e) {
+    await c.close();
+    skip('real speech', `Extensions.loadUnpacked unavailable: ${e.message}`);
+    return;
+  }
+  await c.close();
+  const pf = join(prof, 'Default', 'Preferences');
+  const prefs = JSON.parse(readFileSync(pf, 'utf8'));
+  prefs.profile ??= {}; prefs.profile.content_settings ??= {}; prefs.profile.content_settings.exceptions ??= {};
+  const stamp = String((Date.now() + 11644473600000) * 1000);
+  prefs.profile.content_settings.exceptions.media_stream_mic = { [`chrome-extension://${id}/,*`]: { last_modified: stamp, setting: 1 } };
+  writeFileSync(pf, JSON.stringify(prefs));
+
+  c = await launchPipeChrome(prof, ['--use-fake-device-for-media-stream']);
+  const B = c.cdp;
+  try {
+    const again = await B.send('Extensions.loadUnpacked', { path: extCopyDir });
+    if (!check('real speech: same extension id after restart', again.id === id, `${id} / ${again.id}`)) return;
+    const made = [];
+    B.listeners.add((m) => { if (m.method === 'Target.targetCreated') made.push(m.params.targetInfo); });
+    await B.send('Target.setDiscoverTargets', { discover: true });
+    // The reload can leave a worker that is going away for a moment: wait
+    // for one whose extension API and start() are there.
+    let SW;
+    for (let i = 0; i < 50 && !SW; i++) {
+      const sw = (await B.send('Target.getTargets')).targetInfos.find((t) => t.type === 'service_worker' && t.url.startsWith(`chrome-extension://${id}/`));
+      if (sw) {
+        const S0 = await B.attach(sw.targetId).catch(() => null);
+        const r = S0 && await S0.send('Runtime.evaluate', { expression: `typeof chrome !== 'undefined' && !!chrome.tabs && typeof start === 'function'`, returnByValue: true }).catch(() => null);
+        if (r?.result?.value === true) SW = S0;
+      }
+      if (!SW) await sleep(100);
+    }
+    if (!check('real speech: service worker found', !!SW)) return;
+    const ev = async (Sess, expression, contextId) => {
+      const r = await Sess.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, ...(contextId ? { contextId } : {}) });
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+      return r.result.value;
+    };
+    // A plain page, then a COEP require-corp page (mic frame on its credentialless retry).
+    for (const [label, path] of [['plain page', '/speech'], ['COEP page', '/coep-speech']]) {
+      const { targetId: tid } = await B.send('Target.createTarget', { url: 'about:blank' });
+      const S = await B.attach(tid);
+      const cs = [];
+      S.on((msg) => { if (msg.method === 'Runtime.executionContextCreated') cs.push(msg.params.context); });
+      await S.send('Runtime.enable');
+      await S.send('Page.enable');
+      const pageUrl = `http://127.0.0.1:${server.address().port}${path}`;
+      { const l = S.once('Page.loadEventFired'); await S.send('Page.navigate', { url: pageUrl }); await l; }
+      await S.send('Page.bringToFront');
+      await ev(SW, `chrome.tabs.query({ url: '${pageUrl}' }).then(([t]) => start(t, 'blank'))`);
+      let ctx;
+      for (let i = 0; i < 60 && !ctx; i++) {
+        ctx = cs.filter((x) => x.auxData?.type === 'isolated' && x.origin === `chrome-extension://${id}`).at(-1)?.id;
+        if (ctx && !(await ev(S, `window.__drawToClaude?._state.open === true`, ctx).catch(() => false))) ctx = undefined;
+        if (!ctx) await sleep(50);
+      }
+      if (!check(`real speech, ${label}: overlay opens`, !!ctx)) continue;
+      if (await ev(S, `window.__drawToClaude._state.keysOpen`, ctx)) {
+        await S.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+        await S.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      }
+      // The working mic frame: the one running at D2C's origin.
+      let F, frameInfo;
+      for (let i = 0; i < 80 && !F; i++) {
+        for (const t of (await B.send('Target.getTargets')).targetInfos.filter((t) => t.type === 'iframe' && t.url.includes('/mic.html#'))) {
+          const S1 = await B.attach(t.targetId).catch(() => null);
+          const v = S1 && await S1.send('Runtime.evaluate', { expression: `({ proto: location.protocol, credentialless: window.credentialless === true })`, returnByValue: true }).catch(() => null);
+          if (v?.result?.value?.proto === 'chrome-extension:') { F = S1; frameInfo = v.result.value; break; }
+        }
+        if (!F) await sleep(50);
+      }
+      if (!check(`real speech, ${label}: mic frame running at D2C's origin`, !!F && (path === '/speech' ? !frameInfo.credentialless : frameInfo.credentialless), JSON.stringify(frameInfo))) continue;
+      const permQ = `navigator.permissions.query({ name: 'microphone' }).then((s) => s.state)`;
+      const framePerm = await ev(F, permQ);
+      const pageBefore = await ev(S, permQ);
+      await S.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' });
+      const seen = { listening: [], words: '' };
+      const t = Date.now();
+      while (Date.now() - t < 9000) {
+        await sleep(500);
+        const st = await ev(S, `(() => { const s = window.__drawToClaude._state; return { l: s.listening, w: s.interim + JSON.stringify(s.parts) }; })()`, ctx);
+        seen.listening.push(st.l);
+        if (st.w.replace(/\[\]/g, '').trim()) seen.words = st.w;
+        if (seen.words && Date.now() - t > 2500) break;
+      }
+      await S.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+      await sleep(900);
+      const transcript = await ev(S, `window.__drawToClaude._transcript()`, ctx);
+      const pageAfter = await ev(S, permQ);
+      check(`real speech, ${label}: the mic frame (D2C origin) reports the stored grant`, framePerm === 'granted', framePerm);
+      check(`real speech, ${label}: listening holds while Space is down (no blocked/grant path)`, seen.listening.length >= 3 && seen.listening.every(Boolean), JSON.stringify(seen.listening));
+      check(`real speech, ${label}: page origin mic permission stays "prompt"`, pageBefore === 'prompt' && pageAfter === 'prompt', `${pageBefore} -> ${pageAfter}`);
+      if (transcript.trim()) info(`real speech, ${label}: words reached the transcript`, transcript.slice(0, 80));
+      else skip(`real speech, ${label}: words from the speech service`, 'none arrived (offline or service unavailable); permission and state checks above still ran');
+      await B.send('Target.closeTarget', { targetId: tid }).catch(() => {});
+    }
+    check('real speech: no grant tab opens when D2C already has the mic', !made.some((x) => x.url.includes('/grant.html')));
+  } finally {
+    await c.close();
+    try { rmSync(prof, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {}
+  }
 }
 
 // =====================================================================
@@ -961,7 +1407,9 @@ try {
   check('no uncaught page exceptions during overlay runs', pageErrors.length === 0, pageErrors.join(' | ').slice(0, 300));
   await isolatedWorld();
   await realExtension();
+  await attachScenarios();
   await realExtensionOnPage();
+  await realSpeech();
 } catch (e) {
   console.error('ERROR', e?.stack || e);
   check('harness ran to completion', false, e?.message || String(e));

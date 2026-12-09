@@ -7,13 +7,23 @@
 // animations too), then the frames are sped back up. That gives several
 // captured frames per output frame, so the cursor glides instead of stepping.
 //
-//   node tools/demo-video.mjs     -> docs/media/d2c-demo.mp4
+// Sound: every click, key, stroke point and scene cue is logged, mapped to
+// video time on the same clock as the frames, and handed to tools/demo-sfx.mjs,
+// which synthesizes the effects into a 48 kHz WAV. encode-video.swift muxes it
+// as AAC.
+//
+//   node tools/demo-video.mjs     -> docs/media/d2c-demo.mp4 (+ poster)
+//   KEEP_WORK=/some/dir node tools/demo-video.mjs
+//     keeps the frames, frames.txt, events.json and sfx.wav there, so the
+//     sound can be remixed without recording again:
+//     node tools/demo-sfx.mjs dir/events.json dir/sfx.wav
+//     swift tools/encode-video.swift dir/frames.txt out.mp4 30 1280 800 dir/sfx.wav
 //
 // Needs Google Chrome in /Applications, Node 22+, and Swift (for encoding).
 
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,7 +49,9 @@ const server = createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
 
-const work = mkdtempSync(join(tmpdir(), 'd2c-video-'));
+const keepWork = process.env.KEEP_WORK;
+const work = keepWork || mkdtempSync(join(tmpdir(), 'd2c-video-'));
+mkdirSync(work, { recursive: true });
 const chrome = spawn(CHROME, [
   '--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${join(work, 'profile')}`,
   `--window-size=${W},${H}`, '--hide-scrollbars', '--force-device-scale-factor=1', '--no-first-run',
@@ -88,8 +100,11 @@ async function js(expression) {
 const inPage = (code) => js(`document.getElementById('page').contentWindow.eval(${JSON.stringify(code)})`);
 
 // ---------- recording ----------
-const frames = []; // { t, file }
+const frames = []; // { t: capture time (s, wall clock), file, got: arrival (ms) }
 let recording = false;
+// Sound cues, in wall-clock ms; mapped to video time after recording.
+const events = [];
+const cue = (type, extra = {}) => { if (recording) events.push({ type, wall: Date.now(), ...extra }); };
 listeners.push(async (msg) => {
   if (msg.method !== 'Page.screencastFrame') return;
   const { data, metadata, sessionId } = msg.params;
@@ -97,7 +112,7 @@ listeners.push(async (msg) => {
   if (!recording) return;
   const file = join(work, `f${String(frames.length).padStart(5, '0')}.jpg`);
   writeFileSync(file, Buffer.from(data, 'base64'));
-  frames.push({ t: metadata.timestamp, file });
+  frames.push({ t: metadata.timestamp, file, got: Date.now() });
 });
 
 // ---------- time: all durations below are in final-video seconds ----------
@@ -108,12 +123,14 @@ const pause = (sec) => sleep(sec * SLOW * 1000);
 
 // ---------- input, with a visible cursor ----------
 let cx = 900, cy = 600;
+let stroke = null; // points of the stroke being drawn, for the pen scratch
 async function point(x, y, buttons = 0) {
   cx = x; cy = y;
   await Promise.all([
     send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, buttons, button: buttons ? 'left' : 'none' }),
     js(`scene.cursor(${x.toFixed(1)}, ${y.toFixed(1)})`)
   ]);
+  if (stroke && buttons) stroke.points.push([Date.now(), +x.toFixed(1), +y.toFixed(1)]);
 }
 // Minimum-jerk easing: how a hand speeds up and settles.
 const ease = (p) => p * p * p * (10 - 15 * p + 6 * p * p);
@@ -141,16 +158,23 @@ async function press(x, y, type) {
   await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
 }
 async function click(x, y) {
-  await press(x, y, 'mousePressed'); await pause(0.08); await press(x, y, 'mouseReleased');
+  await press(x, y, 'mousePressed'); cue('click', { x, y });
+  await pause(0.08);
+  await press(x, y, 'mouseReleased'); cue('release', { x, y });
 }
 // Draw along path(u), u from 0 to 1. Gentle ease so strokes start and end softly.
+let tool = 'pen';
 async function draw(path, sec, glideSec = 0.35) {
   const [x0, y0] = path(0);
   await glide(x0, y0, glideSec);
   await press(x0, y0, 'mousePressed');
+  stroke = { type: 'stroke', tool, points: [[Date.now(), x0, y0]] };
   await over(sec, (p) => { const [x, y] = path(0.5 - Math.cos(Math.PI * p) / 2); return point(x, y, 1); });
   const [x1, y1] = path(1);
   await press(x1, y1, 'mouseReleased');
+  stroke.points.push([Date.now(), x1, y1]);
+  if (recording) events.push(stroke);
+  stroke = null;
 }
 // A hand-drawn loop around a box: a bit more than one turn, slightly wobbly.
 const loopAround = (b, pad = 14) => (u) => {
@@ -165,12 +189,17 @@ const KEYS = {
   Enter: { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 },
   CmdEnter: { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 4 }
 };
+const TOOLS = { p: 'pen', h: 'highlighter', a: 'arrow', b: 'rect', r: 'rect', e: 'eraser' };
+// Keys typed together get a small human gap, so each tick lands on its own frame.
 async function key(...ks) {
-  for (const k of ks) {
+  for (const [i, k] of ks.entries()) {
+    if (i) await pause(0.05);
     const d = KEYS[k] || { key: k, code: /\d/.test(k) ? 'Digit' + k : 'Key' + k.toUpperCase(),
       windowsVirtualKeyCode: k.toUpperCase().charCodeAt(0), text: k };
     await send('Input.dispatchKeyEvent', { type: 'keyDown', ...d });
+    cue(k === 'CmdEnter' ? 'send' : k === 'm' ? 'mic' : 'key', { key: k });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...d, text: undefined });
+    if (TOOLS[k]) tool = TOOLS[k];
   }
 }
 
@@ -247,6 +276,7 @@ async function main() {
   start = Date.now();
 
   // ---- Chrome extension: ask about a diagram (0s to 7.9s) ----
+  tool = 'pen';
   await js(`scene.caption('Chrome extension <small>ask Claude about any diagram on a page</small>')`);
   await pause(0.25);
   await glide(ext.x + ext.w / 2, ext.y + ext.h / 2, 0.85);
@@ -258,6 +288,15 @@ async function main() {
   // the page frame focus and press a real key through CDP.
   await inPage(`window.focus()`);
   await key('m');
+  // The fake recognizer exists only once the overlay really started listening.
+  if (!(await inPage(`!!window.__sr`))) {
+    step('mic did not start; focusing the frame element and pressing M again');
+    events.pop();
+    await js(`document.getElementById('page').focus()`);
+    await key('m');
+    if (!(await inPage(`!!window.__sr`))) throw new Error('mic pill did not start (M key not delivered to the page frame)');
+  }
+  step('mic on (chrome half)');
   await pause(0.2);
 
   await inPage(`__say('Why does the job queue')`);
@@ -286,6 +325,7 @@ async function main() {
   await js(`document.getElementById('page').blur(); window.focus(); scene.caption('Mac notch app <small>sketch a system while you explain it</small>')`);
   await glide(640, 14, 0.8);
   await js(`scene.capsule(true)`);
+  cue('whoosh', { x: 640, y: 40 });
   await pause(0.3);
   await glide(board.x + board.w / 2, board.y + board.h / 2, 0.45);
   await js(`scene.hot(true)`);
@@ -294,7 +334,9 @@ async function main() {
   await js(`scene.hot(false); scene.capsule(false)`);
   await js(`window.__drawToClaude.open({ mode: 'blank' })`);
   await js(`scene.raiseCursor()`);
+  tool = 'pen';
   await key('g', 'm', 'b', '4');
+  if (!(await js(`!!window.__sr`))) throw new Error('mic pill did not start (Mac half)');
   await pause(0.2);
 
   const Y0 = 330, Y1 = 440, MID = 385;
@@ -330,6 +372,7 @@ async function main() {
   // ---- End card ----
   await at(17.5);
   await js(`scene.endcard()`);
+  cue('endcard', { x: 640, y: 400 });
   await at(LENGTH + 0.2);
   recording = false;
   await send('Page.stopScreencast');
@@ -346,10 +389,43 @@ async function main() {
     list.push(frames[k].file);
   }
   writeFileSync(join(work, 'frames.txt'), list.join('\n'));
+
+  // Sound cues to video time. Frames carry Chrome's capture time (wall clock,
+  // seconds); output frame i shows the capture nearest t0 + i / FPS * SLOW. So a
+  // cue at wall time w is at video time (w - t0) / SLOW, and it first shows in
+  // the first output frame whose capture was taken at or after w.
+  const chosen = []; // capture time of the frame each output frame shows
+  j = 0;
+  for (let i = 0; i < LENGTH * FPS; i++) {
+    const t = t0 + (i / FPS) * SLOW;
+    while (j + 1 < frames.length && frames[j + 1].t <= t) j++;
+    chosen.push(j + 1 < frames.length && frames[j + 1].t - t < t - frames[j].t ? frames[j + 1].t : frames[j].t);
+  }
+  const vt = (wall) => +((wall / 1000 - t0) / SLOW).toFixed(5);
+  const firstFrame = (wall) => { const i = chosen.findIndex((c) => c >= wall / 1000); return i < 0 ? LENGTH * FPS - 1 : i; };
+  const lag = frames.map((f) => f.got / 1000 - f.t).sort((a, b) => a - b);
+  const log = {
+    fps: FPS, length: LENGTH, slow: SLOW, width: W, height: H,
+    // Sanity check that Node's clock and Chrome's frame clock agree: how long
+    // after its capture time each frame reached Node (wall-clock ms).
+    clockCheckMs: { min: +(lag[0] * 1000).toFixed(1), median: +(lag[lag.length >> 1] * 1000).toFixed(1) },
+    events: events.map((e) => e.type === 'stroke'
+      ? { type: 'stroke', tool: e.tool, t: vt(e.points[0][0]), points: e.points.map(([w, x, y]) => [vt(w), x, y]) }
+      : { ...e, wall: undefined, t: vt(e.wall), frame: firstFrame(e.wall) })
+  };
+  const eventsFile = join(work, 'events.json');
+  writeFileSync(eventsFile, JSON.stringify(log, null, 1));
+  const wav = join(work, 'sfx.wav');
+  execFileSync(process.execPath, [join(root, 'tools', 'demo-sfx.mjs'), eventsFile, wav], { stdio: ['ignore', 'inherit', 'inherit'] });
+
   execFileSync('swift', [join(root, 'tools', 'encode-video.swift'), join(work, 'frames.txt'),
-    join(media, process.env.TRACK_CURSOR ? 'track.mp4' : 'd2c-demo.mp4'), String(FPS), String(W), String(H)], { stdio: ['ignore', 'inherit', 'ignore'] });
-  // A still for the site and link previews: the Chrome half, all three marks and the full sentence.
-  if (!process.env.TRACK_CURSOR) writeFileSync(join(media, 'd2c-demo-poster.jpg'), readFileSync(list[Math.round(5.4 * FPS)]));
+    join(media, process.env.TRACK_CURSOR ? 'track.mp4' : 'd2c-demo.mp4'), String(FPS), String(W), String(H), wav], { stdio: ['ignore', 'inherit', 'ignore'] });
+  if (!process.env.TRACK_CURSOR) {
+    // A still for the site and link previews: the Chrome half, all three marks and the full sentence.
+    writeFileSync(join(media, 'd2c-demo-poster.jpg'), readFileSync(list[Math.round(5.4 * FPS)]));
+    // The same file is the Chrome Web Store promo video (uploaded to YouTube by hand).
+    copyFileSync(join(media, 'd2c-demo.mp4'), join(out, 'd2c-promo-video.mp4'));
+  }
 }
 
 try {
@@ -359,5 +435,6 @@ try {
   chrome.kill();
   server.close();
   await sleep(300);
-  rmSync(work, { recursive: true, force: true });
+  if (keepWork) rmSync(join(work, 'profile'), { recursive: true, force: true });
+  else rmSync(work, { recursive: true, force: true });
 }

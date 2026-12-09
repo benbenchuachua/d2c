@@ -26,7 +26,8 @@ final class NotchController: ObservableObject {
     var onMenu: () -> Void = {}
     var onQuit: () -> Void = { NSApp.terminate(nil) }
 
-    private var panel: NSPanel!
+    /// Nil in --selftest / --render: those never put a window on screen.
+    private var panel: NSPanel?
     private var notchRect = CGRect.zero     // screen coordinates
     private var expandedRect = CGRect.zero  // screen coordinates
     private var monitors: [Any] = []
@@ -38,10 +39,19 @@ final class NotchController: ObservableObject {
     /// Set by Hide: stay folded until the pointer has left the notch once,
     /// so hiding doesn't spring straight back open under the cursor.
     private var hiddenByUser = false
+    /// Set while a full-screen app is in front and "Show over full-screen
+    /// apps" is off: the panel is ordered out and hover does nothing.
+    private(set) var hiddenForFullScreen = false
+    private var fullScreenRecheck: DispatchWorkItem?
 
-    init() {
-        panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
-                        backing: .buffered, defer: false)
+    /// `onScreen: false` (test modes) builds no panel and listens to nothing.
+    init(onScreen: Bool = true) {
+        guard onScreen else {
+            layout()
+            return
+        }
+        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
         panel.isFloatingPanel = true
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
         panel.backgroundColor = .clear
@@ -52,8 +62,10 @@ final class NotchController: ObservableObject {
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         panel.ignoresMouseEvents = true
         panel.contentView = NSHostingView(rootView: NotchView(controller: self))
+        self.panel = panel
         layout()
-        panel.orderFrontRegardless()
+        refreshFullScreen()
+        if !hiddenForFullScreen { panel.orderFrontRegardless() }
 
         // Mouse moves elsewhere arrive through the global monitor; moves over
         // our own panel (once it takes clicks) through the local one.
@@ -68,7 +80,51 @@ final class NotchController: ObservableObject {
 
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.layout() }
+            MainActor.assumeIsolated {
+                self?.layout()
+                self?.fullScreenMayHaveChanged()
+            }
+        }
+        // Full screen comes and goes with a Space change or another app
+        // coming forward; nothing is polled.
+        let ws = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
+            ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.fullScreenMayHaveChanged() }
+            }
+        }
+    }
+
+    /// Checks now, and once more after the full-screen animation has settled.
+    private func fullScreenMayHaveChanged() {
+        refreshFullScreen()
+        fullScreenRecheck?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.refreshFullScreen() }
+        }
+        fullScreenRecheck = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
+    }
+
+    /// Hides or shows the island for the app in front. Also called when the
+    /// setting changes.
+    func refreshFullScreen() {
+        guard let panel else { return }
+        let front = NSWorkspace.shared.frontmostApplication
+        // D2C itself in front (the overlay): keep whatever was decided for
+        // the app underneath.
+        if front?.processIdentifier == ProcessInfo.processInfo.processIdentifier { return }
+        let screen = Self.notchScreen() ?? NSScreen.main ?? NSScreen.screens[0]
+        let show = FullScreen.showOver()
+        let full = !show && front.map { FullScreen.isFrontmostFullScreen(pid: $0.processIdentifier, on: screen) } == true
+        let hide = FullScreen.hidesIsland(showOverFullScreen: show, frontmostFullScreen: full)
+        guard hide != hiddenForFullScreen else { return }
+        hiddenForFullScreen = hide
+        if hide {
+            collapseNow()
+            panel.orderOut(nil)
+        } else {
+            panel.orderFrontRegardless()
         }
     }
 
@@ -94,7 +150,7 @@ final class NotchController: ObservableObject {
         let width = max(expandedWidth, notchSize.width)
         expandedRect = CGRect(x: notchRect.midX - width / 2, y: f.maxY - expandedHeight,
                               width: width, height: expandedHeight)
-        panel.setFrame(expandedRect, display: true)
+        panel?.setFrame(expandedRect, display: true)
         objectWillChange.send()
     }
 
@@ -108,7 +164,7 @@ final class NotchController: ObservableObject {
     }
 
     private func pointerMoved() {
-        guard !suspended else { return }
+        guard !suspended, !hiddenForFullScreen else { return }
         let mouse = NSEvent.mouseLocation
         if !expanded {
             let over = notchRect.insetBy(dx: -6, dy: -6).contains(mouse)
@@ -151,7 +207,7 @@ final class NotchController: ObservableObject {
         guard expanded != value else { return }
         expanded = value
         if !value, hoverLabel != nil { hoverLabel = nil }
-        panel.ignoresMouseEvents = !value
+        panel?.ignoresMouseEvents = !value
     }
 
     /// Buttons report hover here; only publish real changes.
@@ -183,6 +239,70 @@ final class NotchController: ObservableObject {
     func hide() {
         hiddenByUser = true
         collapseNow()
+    }
+}
+
+// MARK: - Full screen
+
+/// "Show over full-screen apps" (off by default) and the check behind it.
+/// Uses only window bounds, layers and owner pids from the window list: no
+/// window titles or pixels, so no Screen Recording or Accessibility prompt.
+enum FullScreen {
+    static let key = "showOverFullScreen"
+
+    static func showOver(_ defaults: UserDefaults = .standard) -> Bool { defaults.bool(forKey: key) }
+    static func setShowOver(_ value: Bool, _ defaults: UserDefaults = .standard) { defaults.set(value, forKey: key) }
+
+    /// The whole decision: hide only when the setting is off and a
+    /// full-screen app is in front.
+    static func hidesIsland(showOverFullScreen: Bool, frontmostFullScreen: Bool) -> Bool {
+        !showOverFullScreen && frontmostFullScreen
+    }
+
+    /// Window-list bounds have a top-left origin on the primary display;
+    /// screen frames have a bottom-left one.
+    static func cocoaRect(fromCG r: CGRect, primaryHeight: CGFloat) -> CGRect {
+        CGRect(x: r.minX, y: primaryHeight - r.maxY, width: r.width, height: r.height)
+    }
+
+    /// Full screen on `screen`: a window covering all of it, or covering all
+    /// but the top strip (the notch / menu bar height, where full-screen
+    /// windows sit on notched Macs) while that screen's menu bar is hidden.
+    /// The menu bar check keeps an ordinary zoomed window from counting.
+    /// All rects in screen (bottom-left) coordinates.
+    static func isFullScreen(windows: [CGRect], menuBars: [CGRect], screen s: CGRect, topStrip: CGFloat) -> Bool {
+        let slack: CGFloat = 1
+        func spans(_ w: CGRect, top: CGFloat) -> Bool {
+            w.minX <= s.minX + slack && w.maxX >= s.maxX - slack
+                && w.minY <= s.minY + slack && w.maxY >= top - slack
+        }
+        if windows.contains(where: { spans($0, top: s.maxY) }) { return true }
+        let menuBarShown = menuBars.contains {
+            $0.height > 0 && $0.intersects(s) && $0.maxY >= s.maxY - slack
+        }
+        return !menuBarShown && windows.contains { spans($0, top: s.maxY - topStrip) }
+    }
+
+    /// Reads the window list once: layer-0 windows of `pid`, and the menu bar.
+    static func isFrontmostFullScreen(pid: pid_t, on screen: NSScreen) -> Bool {
+        guard let primary = NSScreen.screens.first,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                    kCGNullWindowID) as? [[String: Any]] else { return false }
+        let menuLayer = Int(CGWindowLevelForKey(.mainMenuWindow))
+        var windows: [CGRect] = [], menuBars: [CGRect] = []
+        for info in list {
+            guard let layer = info[kCGWindowLayer as String] as? Int,
+                  let dict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let cg = CGRect(dictionaryRepresentation: dict as CFDictionary) else { continue }
+            let rect = cocoaRect(fromCG: cg, primaryHeight: primary.frame.height)
+            if layer == 0, info[kCGWindowOwnerPID as String] as? pid_t == pid {
+                windows.append(rect)
+            } else if layer == menuLayer {
+                menuBars.append(rect)
+            }
+        }
+        let strip = max(screen.safeAreaInsets.top, NSStatusBar.system.thickness)
+        return isFullScreen(windows: windows, menuBars: menuBars, screen: screen.frame, topStrip: strip)
     }
 }
 

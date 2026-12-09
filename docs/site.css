@@ -186,3 +186,13 @@ footer nav a:hover { color: var(--ink); text-decoration: underline; text-decorat
   .choice, .choice input, .get, .get svg { transition: none; }
   .get:hover svg { transform: none; }
 }
+
+/* Sound toggle: a quiet chip in the video's bottom-right corner, where the demo never draws.
+   The video autoplays muted; the label names the action (Unmute / Mute), the icon shows the state.
+   The script leaves it hidden under reduced motion, where the native controls (with mute) show instead. */
+.sound { position: absolute; right: 10px; bottom: 10px; z-index: 2; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 6px; background: rgba(255, 255, 255, .85); box-shadow: inset 0 0 0 1px var(--rule); color: var(--ink-2); cursor: pointer; transition: color .2s, background-color .2s; }
+.sound:hover { color: var(--ink); background: var(--white); }
+.sound:focus-visible { border-radius: 6px; }
+.sound[hidden], .sound .on, .sound.live .off { display: none; }
+.sound.live .on { display: block; }
+.sound svg { width: 18px; height: 18px; }

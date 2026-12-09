@@ -169,12 +169,35 @@ struct EncodedImage: @unchecked Sendable {
     let tiff: Data?
 }
 
-/// One export: the flattened image (made on the main actor) and its encoding,
-/// which runs off the main actor. Copy, Send and the crop toggle share it
-/// until the drawing changes.
-struct ExportEntry {
+/// One export: the flattened image (made on the main actor) and its
+/// encodings, which run off the main actor. The PNG starts right away; the
+/// TIFF only when Copy or Send first asks for it. Copy, Send and the crop
+/// toggle share both until the drawing changes.
+@MainActor
+final class ExportEntry {
     let image: CGImage
-    let encoded: Task<EncodedImage?, Never>
+    let png: Task<Data?, Never>
+    private var tiff: Task<Data?, Never>?
+
+    init(image: CGImage) {
+        self.image = image
+        let box = ImageBox(image)
+        png = Task.detached(priority: .userInitiated) { Exporter.png(box.image) }
+    }
+
+    var tiffStarted: Bool { tiff != nil }
+
+    /// PNG + TIFF for the clipboard.
+    func encoded() async -> EncodedImage? {
+        let tiffTask: Task<Data?, Never>
+        if let tiff { tiffTask = tiff } else {
+            let box = ImageBox(image)
+            tiffTask = Task.detached(priority: .userInitiated) { Exporter.tiff(box.image) }
+            tiff = tiffTask
+        }
+        guard let png = await png.value else { return nil }
+        return EncodedImage(png: png, tiff: await tiffTask.value)
+    }
 }
 
 /// Flattens background + ink into one image, optionally cropped to the drawing.
@@ -230,8 +253,8 @@ enum Exporter {
     }
 
     /// The image for the current drawing, built once per change of the ink,
-    /// background or numbers; its PNG/TIFF encode starts in the background
-    /// right away and is reused by Copy and Send.
+    /// background or numbers; its PNG encode starts in the background right
+    /// away and is reused by Copy and Send.
     static func export(_ model: DrawingModel, crop: Bool) -> ExportEntry? {
         if model.exportRevision != model.inkRevision {
             model.exportCache = [:]
@@ -239,18 +262,13 @@ enum Exporter {
         }
         if let hit = model.exportCache[crop] { return hit }
         guard let img = image(from: model, crop: crop) else { return nil }
-        let box = ImageBox(img)
-        let entry = ExportEntry(image: img, encoded: Task.detached(priority: .userInitiated) { encode(box.image) })
+        let entry = ExportEntry(image: img)
         model.exportCache[crop] = entry
         return entry
     }
 
-    nonisolated static func encode(_ image: CGImage) -> EncodedImage? {
-        guard let png = data(image, type: .png) else { return nil }
-        return EncodedImage(png: png, tiff: data(image, type: .tiff))
-    }
-
     nonisolated static func png(_ image: CGImage) -> Data? { data(image, type: .png) }
+    nonisolated static func tiff(_ image: CGImage) -> Data? { data(image, type: .tiff) }
 
     nonisolated private static func data(_ image: CGImage, type: UTType) -> Data? {
         let out = NSMutableData()

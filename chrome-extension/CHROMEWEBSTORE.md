@@ -1,6 +1,6 @@
 # Chrome Web Store Listing: D2C
 
-> Last Updated: 2026-12-08 (security hardening: mic permission moved to D2C, disclosures rewritten, submission checklist added)
+> Last Updated: 2026-12-09 (security hardening: mic permission moved to D2C, disclosures rewritten, submission checklist added)
 
 Not part of the extension package. Leave this file (and the `dev/` folder) out of the ZIP you upload.
 
@@ -64,13 +64,20 @@ English
 | Screenshot 5 | 1280×800 | ⬜ Skipped | |
 | Small Promo Tile [RECOMMENDED] | 440×280 | ✅ Ready | `../store-assets/promo-small-440x280.png` |
 | Marquee Promo Tile | 1400×560 | ⬜ Not created (only used if Google features it) | |
-| Promo video (YouTube URL) | any | ⬜ Upload `../docs/media/d2c-demo.mp4` to YouTube, then paste the link | |
+| Promo video (YouTube URL) | any | ⬜ Upload `../store-assets/d2c-promo-video.mp4` to YouTube, then paste the link (see Promo video below) | |
 
 Screenshots are made by `node tools/store-shots.mjs` (real overlay, made-up "Fieldnote" page, scripted speech). The video (20 seconds, architecture diagram in Chrome, backend sketch from the Mac notch) is `node tools/demo-video.mjs`. The promo tile is `dev/promo-tile.html` (render it at 440x280 with headless Chrome `--screenshot`).
 
 All four screenshots, the promo tile and the video were re-made on 2026-12-08 from the redesigned overlay ("Ledge" tray, status pill with level bars). Upload these with 0.2.0.
 
 **Package to upload:** `../dist/d2c-chrome-extension-v<version>.zip`, built by `tools/package.sh`. It has only manifest.json, background.js, overlay.js, canvas.html/js, mic.html/js, grant.html/js and icons. The 0.2.0 zip predates the security fixes: upload a 0.2.1 build.
+
+### Promo video
+- File: `store-assets/d2c-promo-video.mp4` (same as `docs/media/d2c-demo.mp4`): 20 s, 1280x800, 30 fps, H.264 with AAC stereo audio, about 5.9 MB.
+- The store takes a YouTube URL, not a file. Upload it to YouTube (Public or Unlisted), then paste the link in the listing's promo video field.
+- Sound: soft synthesized effects only (click, pen scratch, key ticks, mic blip, whoosh, send chime, end swell), made in code by `tools/demo-sfx.mjs`. No music, no voice, no third-party samples, so nothing to license. Mixed to about -18 LUFS, true peak under -4 dBTP.
+- About half of it shows the Mac app, which the extension doesn't include. A Chrome-only cut would match the listing more closely.
+- Rebuild with `node tools/demo-video.mjs` (writes the site video, the poster and this copy).
 
 ### Screenshot Notes
 
@@ -88,11 +95,11 @@ Use made-up page content (no real names, emails or accounts) in every shot. Opti
 |------------|------|---------------|
 | `activeTab` | permissions | When the user clicks the D2C button or presses its shortcut, D2C takes a screenshot of the visible part of that tab to draw on and adds its drawing layer to that tab. Access is limited to the tab the user acted on, at that moment. |
 | `scripting` | permissions | Injects D2C's own bundled drawing layer (overlay.js) into the current tab when the user opens D2C. When the user clicks Send to Claude, it runs a bundled function in the claude.ai tab that attaches the image and inserts the user's text into the message box. |
-| `storage` | permissions | chrome.storage.local keeps one yes/no flag (has the user seen the shortcut sheet). chrome.storage.session briefly holds the screenshot when a page can't be drawn on (Chrome's own pages) so D2C's blank board page can show it; it is deleted as soon as that page opens, or within a minute. Nothing is synced. |
+| `storage` | permissions | chrome.storage.local keeps one yes/no flag (has the user seen the shortcut sheet). chrome.storage.session briefly holds the screenshot when a page can't be drawn on (Chrome's own pages) so D2C's blank board page can show it; it is deleted as soon as that page opens (leftovers are removed the next time, and session storage is cleared when the browser closes). Nothing is synced. |
 | `clipboardWrite` | permissions | The Copy image button, and Send to Claude as a fallback, write the finished drawing to the clipboard with the Clipboard API so the user can paste it. |
 | `https://claude.ai/*` | host_permissions | Send to Claude finds the user's open claude.ai tab (or opens one), then attaches the drawing and inserts the user's text into the message box. D2C does not collect, store or send anything from claude.ai and never presses send. No other sites are requested. |
 
-`web_accessible_resources` (not a permission, no install warning): `mic.html`, with `use_dynamic_url`, so the speech frame inside D2C's drawing layer runs at D2C's own origin. That makes the microphone permission D2C's instead of the visited site's. The URL changes every browser session, so pages can't use it to detect D2C.
+`web_accessible_resources` (not a permission, no install warning): `mic.html` for http, https and file pages, with `use_dynamic_url`, so the speech frame inside D2C's drawing layer runs at D2C's own origin. That makes the microphone permission D2C's instead of the visited site's. The URL changes every browser session, so pages can't use it to detect D2C.
 
 ## Privacy & Data Use
 
@@ -156,7 +163,7 @@ https://benbenchuachua.github.io/d2c/
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
 | 0.1.0 | 2026-12-07 | First version: draw on a page or blank board, numbered marks, talk while drawing, review sheet, Send to Claude, Copy image, shortcut sheet. | Released on GitHub only, not uploaded to the store |
-| 0.2.1 (suggested) | Unreleased | Security hardening: speech runs in a D2C frame so the microphone permission belongs to D2C, not the visited site (new grant page); page scripts can't drive D2C with fake key or pointer events; page CSS can't hide or click through the overlay; stricter message checks; claude.ai attach checks its origin and no longer reads page text; no "last send" record; canvas memory released on close; one PNG encode on send; no backdrop blur while drawing. Manifest description no longer starts with "Draw to Claude." | Not released. Bump to 0.2.1 before uploading |
+| 0.2.1 (suggested) | Unreleased | Security hardening (mic frame also works on file:// pages and COEP pages): speech runs in a D2C frame so the microphone permission belongs to D2C, not the visited site (new grant page); page scripts can't drive D2C with fake key or pointer events; page CSS can't hide or click through the overlay; stricter message checks; claude.ai attach checks its origin and only looks at attachment elements (it no longer reads page text), with at most one fallback so the image isn't attached twice; no "last send" record; canvas memory released on close; one PNG encode on send; no backdrop blur while drawing. Manifest description no longer starts with "Draw to Claude." | Not released. Bump to 0.2.1 before uploading |
 | 0.2.0 | 2026-12-08 | Overlay redesign: new tray (three groups, one Review button), markers that lift with a dot, tooltips with shortcut keys, a status pill with level bars while listening, restyled shortcut sheet, review sheet and toasts, blank board dot grid. No new permissions, no change to what is sent. | Released on GitHub; store upload pending |
 
 ## Review Notes
@@ -165,7 +172,7 @@ https://benbenchuachua.github.io/d2c/
 
 - **The "Claude" name.** The extension's name is D2C. The description and buttons say "Send to Claude"; the manifest description no longer starts with "Draw to Claude." (the Mac app is still called Draw to Claude). That describes what it works with, and the listing says D2C isn't affiliated with Anthropic. Don't use Anthropic's logo or the Claude logo in the icon or screenshots.
 - **Speech.** It uses Chrome's built-in speech recognition, which needs an internet connection and may not work in every language. Without it, D2C still works; you type the note in the review sheet instead.
-- **Microphone permission.** The first time the user talks on a web page, D2C opens its own "Microphone for D2C" tab so Chrome's prompt names D2C. Pages with `Permissions-Policy: microphone=()` or a CSP that blocks extension frames can't host the speech frame; D2C then says to type in the review step.
+- **Microphone permission.** The first time the user talks on a web page, D2C opens its own "Microphone for D2C" tab so Chrome's prompt names D2C. Pages that restrict the microphone with `Permissions-Policy` can't host the speech frame; D2C then says to type in the review step. Pages with COEP require-corp get a credentialless frame and work.
 - **Page keystrokes (accepted risk).** A page script that listens before D2C opens can see raw keys typed into the review box. The spoken transcript, the screenshot and the drawing are not readable by the page.
 - **Pages D2C can't draw on.** Chrome doesn't let extensions draw on its own pages (chrome://, the Web Store, the new tab page). D2C opens a blank board instead.
 - **Attaching depends on claude.ai's page.** If claude.ai changes its message box, attaching may fail; D2C then says so and the image is already on the clipboard to paste.
@@ -206,7 +213,7 @@ Checked against the official docs on 2026-12-08. Dashboard: https://chrome.googl
 - [ ] Store icon: `chrome-extension/icons/icon128.png` (128x128). https://developer.chrome.com/docs/webstore/images
 - [ ] Screenshots: the four 1280x800 files in `store-assets/`, in the order of "Screenshot Notes". https://developer.chrome.com/docs/webstore/best-listing
 - [ ] Small promo tile: `store-assets/promo-small-440x280.png`. Marquee: skip.
-- [ ] Promo video: skip, or a Chrome-only cut on YouTube (the current demo is half Mac app, which the extension doesn't include).
+- [ ] Promo video: optional. Upload `store-assets/d2c-promo-video.mp4` to YouTube and paste the link, or skip it (it is half Mac app; a Chrome-only cut fits the listing better).
 - [ ] Official URL: skip (needs a Google Search Console verified site).
 - [ ] Homepage URL: https://benbenchuachua.github.io/d2c/
 - [ ] Support URL: https://github.com/benbenchuachua/d2c/issues

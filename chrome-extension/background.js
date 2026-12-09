@@ -120,19 +120,38 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 // D2C's hidden mic frame can't show Chrome's prompt, so the one-time grant
-// happens on a D2C page in its own tab. One such tab at a time.
-async function openMicSetup(fromTab) {
+// happens on a D2C page in its own tab. One such tab at a time: requests that
+// arrive while one is being opened share it (single flight), and a tab that
+// was just created counts even before its page has loaded.
+let micSetupInFlight = null;
+let micSetupTabId = null;
+
+function openMicSetup(fromTab) {
+  if (!micSetupInFlight) {
+    micSetupInFlight = openMicSetupOnce(fromTab).finally(() => { micSetupInFlight = null; });
+  }
+  return micSetupInFlight;
+}
+
+async function openMicSetupOnce(fromTab) {
   const url = chrome.runtime.getURL('grant.html');
-  const open = chrome.runtime.getContexts
-    ? await chrome.runtime.getContexts({ contextTypes: ['TAB'] }).catch(() => [])
-    : [];
-  const existing = open.find((c) => c.documentUrl?.startsWith(url) && c.tabId >= 0);
+  let existing = null;
+  if (micSetupTabId != null) {
+    const t = await chrome.tabs.get(micSetupTabId).catch(() => null);
+    if (t && (t.url || t.pendingUrl || '').startsWith(url)) existing = { tabId: t.id, windowId: t.windowId };
+    else micSetupTabId = null;
+  }
+  if (!existing && chrome.runtime.getContexts) {
+    const open = await chrome.runtime.getContexts({ contextTypes: ['TAB'] }).catch(() => []);
+    existing = open.find((c) => c.documentUrl?.startsWith(url) && c.tabId >= 0) || null;
+  }
   if (existing) {
     await chrome.tabs.update(existing.tabId, { active: true });
     if (existing.windowId >= 0) await chrome.windows.update(existing.windowId, { focused: true });
     return;
   }
-  await chrome.tabs.create({ url: `${url}#${fromTab.id}`, index: fromTab.index + 1, openerTabId: fromTab.id, windowId: fromTab.windowId });
+  const tab = await chrome.tabs.create({ url: `${url}#${fromTab.id}`, index: fromTab.index + 1, openerTabId: fromTab.id, windowId: fromTab.windowId });
+  micSetupTabId = tab.id;
 }
 
 async function sendToClaude({ image, text }, sender) {
@@ -247,72 +266,93 @@ async function attachToClaude(dataUrl, text) {
     return dt;
   };
 
-  // claude.ai shows a thumbnail with a "Remove <file name>" button for each
-  // attachment. Seeing ours appear is the proof that the attach worked. Only
-  // attachment UI is looked at (labels, thumbnails, image alt text), never
-  // the conversation.
-  const attached = () => {
-    for (const el of document.querySelectorAll('[aria-label*="drawing-"], [title*="drawing-"], img[alt*="drawing-"]')) {
-      const label = el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('alt') || '';
-      if (label.includes(file.name)) return true;
-    }
-    for (const el of document.querySelectorAll('[data-testid="file-thumbnail"], [data-testid*="attachment"]')) {
-      if ((el.textContent || '').includes(file.name)) return true;
-    }
-    return false;
-  };
-  const waitForAttach = (ms) => new Promise((resolve) => {
-    if (attached()) return resolve(true);
-    let timer = 0, check = 0;
-    const done = (v) => { mo.disconnect(); clearTimeout(timer); clearTimeout(check); resolve(v); };
-    // Re-check when the page changes (at most every 100ms), not on a fixed poll.
-    const mo = new MutationObserver(() => {
-      if (!check) check = setTimeout(() => { check = 0; if (attached()) done(true); }, 100);
-    });
-    mo.observe(document.body || document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-label', 'title', 'alt'] });
-    timer = setTimeout(() => done(attached()), ms);
-  });
-
   // A tab that just opened may show the box before the page is ready for files.
   for (let i = 0; i < 20 && !document.querySelector('input[type="file"]'); i++) await sleep(250);
   if (performance.now() < 4000) await sleep(800);
 
-  composer.focus();
-  let method = null;
-
-  // 1. The hidden file input behind the attach button.
   const inputs = [...document.querySelectorAll('input[type="file"]')];
   const fileInput =
     inputs.find((el) => el.getAttribute('data-testid') === 'file-upload') ||
     inputs.find((el) => /image|\*/.test(el.accept || '*')) ||
     inputs[0];
+
+  // Proof that an attach worked, without reading the conversation: claude.ai
+  // adds a thumbnail (an image preview, a "Remove" button, file test ids) to
+  // the message box area for each attachment. Only that area is looked at:
+  // the box's form or fieldset (grown to include the file input), never the
+  // conversation, and only element kinds and attributes, never text.
+  const region = (() => {
+    let r = composer.closest('form, fieldset');
+    if (!r) {
+      r = composer;
+      for (let i = 0; i < 4 && r.parentElement && r.parentElement !== document.body; i++) r = r.parentElement;
+    }
+    while (fileInput && !r.contains(fileInput) && r.parentElement && r.parentElement !== document.body) r = r.parentElement;
+    return r;
+  })();
+  const THUMB = 'img[src^="blob:"], img[src^="data:"], :not(input)[data-testid*="file" i], [data-testid*="attachment" i], [data-testid*="thumbnail" i], button[aria-label*="remove" i]';
+  const thumbs = () => {
+    let n = region.querySelectorAll(THUMB).length;
+    // claude.ai labels the thumbnail with the file name: a match anywhere is ours.
+    for (const el of document.querySelectorAll('[aria-label*="drawing-"], [title*="drawing-"], img[alt*="drawing-"]')) {
+      const label = el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('alt') || '';
+      if (label.includes(file.name)) n += 1000;
+    }
+    return n;
+  };
+
+  // After one try: 'yes' when a thumbnail appeared, 'changed' when the
+  // message box area grew new elements (an upload in progress, say) without
+  // one, false when nothing happened. Only false allows another try.
+  const tryOnce = (act, ms) => new Promise((resolve) => {
+    const before = thumbs();
+    let changed = false, timer = 0, check = 0;
+    const done = (v) => { mo.disconnect(); clearTimeout(timer); clearTimeout(check); resolve(v); };
+    // Re-check when the page changes (at most every 100ms), not on a fixed poll.
+    const mo = new MutationObserver((records) => {
+      if (!changed) {
+        changed = records.some((rec) => region.contains(rec.target)
+          && [...rec.addedNodes].some((n) => n.nodeType === 1 && n.tagName !== 'BR'));
+      }
+      if (!check) check = setTimeout(() => { check = 0; if (thumbs() > before) done('yes'); }, 100);
+    });
+    mo.observe(document.body || document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'data-testid', 'aria-label', 'title', 'alt'] });
+    timer = setTimeout(() => done(thumbs() > before ? 'yes' : changed ? 'changed' : false), ms);
+    try { act(); } catch (err) { console.info(`[d2c] attach try failed: ${err?.message || err}`); }
+    if (thumbs() > before) done('yes');
+  });
+
+  // Each way of attaching, best first. One fallback at most, so a thumbnail
+  // the check misses can never turn into three copies of the drawing.
+  const ways = [];
   if (fileInput) {
-    try {
+    // 1. The hidden file input behind the attach button.
+    ways.push(['file-input', 3000, () => {
       fileInput.files = makeTransfer().files;
       fileInput.dispatchEvent(new Event('input', { bubbles: true }));
       fileInput.dispatchEvent(new Event('change', { bubbles: true }));
-      if (await waitForAttach(3000)) method = 'file-input';
-    } catch (err) {
-      console.info(`[d2c] file input failed: ${err?.message || err}`);
-    }
+    }]);
   }
-
   // 2. A paste into the message box.
-  if (!method) {
+  ways.push(['paste', 2500, () => {
     composer.focus();
-    composer.dispatchEvent(
-      new ClipboardEvent('paste', { clipboardData: makeTransfer(), bubbles: true, cancelable: true })
-    );
-    if (await waitForAttach(2500)) method = 'paste';
+    composer.dispatchEvent(new ClipboardEvent('paste', { clipboardData: makeTransfer(), bubbles: true, cancelable: true }));
+  }]);
+  // 3. A drop onto the message box (only when there is no file input).
+  if (!fileInput) {
+    ways.push(['drop', 2500, () => {
+      const dt = makeTransfer();
+      for (const type of ['dragenter', 'dragover', 'drop']) {
+        composer.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+      }
+    }]);
   }
 
-  // 3. A drop onto the message box.
-  if (!method) {
-    const dt = makeTransfer();
-    for (const type of ['dragenter', 'dragover', 'drop']) {
-      composer.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
-    }
-    if (await waitForAttach(2500)) method = 'drop';
+  composer.focus();
+  let method = null, confirmed = false;
+  for (const [name, ms, act] of ways) {
+    const got = await tryOnce(act, ms);
+    if (got) { method = name; confirmed = got === 'yes'; break; }
   }
 
   // Add the transcript at the end of whatever is already typed.
@@ -331,8 +371,10 @@ async function attachToClaude(dataUrl, text) {
   }
 
   if (method) {
-    toast('Drawing attached. Review it and press Enter to send.');
-    return { ok: true, method };
+    toast(confirmed
+      ? 'Drawing attached. Review it and press Enter to send.'
+      : "Drawing added. If it isn't in the message box, press ⌘V / Ctrl+V.");
+    return { ok: true, method, confirmed };
   }
   toast("Couldn't attach automatically. The drawing is on your clipboard: press ⌘V / Ctrl+V.", true);
   return { ok: false, reason: 'attach-failed' };

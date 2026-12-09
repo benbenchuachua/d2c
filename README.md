@@ -64,7 +64,7 @@ Change shortcuts at `chrome://extensions/shortcuts`.
 
 ### Notes
 
-- Voice uses Chrome's built-in speech recognition, which sends audio to Google. The first time, Chrome asks for mic access for the site you're on.
+- Voice uses Chrome's built-in speech recognition, which sends audio to Google. The first time you talk, D2C opens its own tab where Chrome asks for mic access for D2C. The site you're drawing on never gets the mic.
 - Chrome blocks extensions on its own pages (new tab, `chrome://`, the Web Store). There the extension opens its own canvas tab instead.
 - `chrome-extension/dev/harness.html` is a test page that runs the overlay without installing anything. Serve the repo folder (`python3 -m http.server`) and open it.
 
@@ -108,7 +108,7 @@ The build is signed ad hoc, so macOS may ask for these again after a rebuild.
 
 ### Send target
 
-The menu bar icon lets you choose **Claude app** (default) or **claude.ai in the browser**, and turn auto-paste on or off.
+The menu bar icon lets you choose **Claude app** (default) or **claude.ai in the browser**, and turn auto-paste on or off. Auto-paste only works with the Claude app: D2C checks that Claude is in front before it pastes, and for claude.ai it leaves the drawing on your clipboard for you to paste. **Show over full-screen apps** (off by default) decides whether the notch shows while a full-screen app is in front; the shortcuts work either way.
 
 ### Self-test
 

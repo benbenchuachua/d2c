@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9CEAxn/iv1qx2w3MkZIHrqlfyumbR7bddOUT3lReey4=' 'sha256-Jwbg9RqvYLEI2aoWWE1r6jJezNWNPg6/0tNvldPC4oQ='; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9CEAxn/iv1qx2w3MkZIHrqlfyumbR7bddOUT3lReey4=' 'sha256-YEqKXkLqiUhgowJlTwcS1Mrea/wkk5tMGLrtvorhWyU='; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>D2C · Draw on anything, talk, send it to Claude</title>
@@ -28,6 +28,10 @@
     <figure class="film">
       <video id="demo" src="media/d2c-demo.mp4" poster="media/d2c-demo-poster.jpg" autoplay muted loop playsinline preload="metadata"
         aria-label="Demo: circling parts of an architecture diagram in Chrome while asking about it, then sketching a backend on a blank board from the Mac notch"></video>
+      <button class="sound" id="sound" type="button" aria-label="Unmute" hidden>
+        <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6.5 9H3v6h3.5l4.5 4z"/><path d="m16 9.5 5 5m0-5-5 5"/></svg>
+        <svg class="on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6.5 9H3v6h3.5l4.5 4z"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
+      </button>
     </figure>
     <div class="intro">
       <h1>D2C</h1>
@@ -117,9 +121,20 @@
     choose(Object.hasOwn(VERSIONS, fromLink) ? fromLink : onMac ? 'mac' : 'chrome', false);
     // A #chrome or #mac link followed from this same page switches in place.
     addEventListener('hashchange', () => { const h = location.hash.slice(1); if (Object.hasOwn(VERSIONS, h)) choose(h, true); });
-    // Reduced motion: show the first frame with controls instead of autoplaying.
+    // Reduced motion: show the first frame with controls instead of autoplaying (the controls have their own mute).
+    // Otherwise the video autoplays muted, as browsers require, and a small button turns the sound on and off.
+    const demo = $('demo'), sound = $('sound');
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const v = $('demo'); v.removeAttribute('autoplay'); v.pause(); v.controls = true;
+      demo.removeAttribute('autoplay'); demo.pause(); demo.controls = true;
+    } else {
+      const show = () => { sound.setAttribute('aria-label', demo.muted ? 'Unmute' : 'Mute'); sound.classList.toggle('live', !demo.muted); };
+      sound.addEventListener('click', () => {
+        demo.muted = !demo.muted;
+        if (!demo.muted && demo.paused) demo.play().catch(() => {});
+      });
+      demo.addEventListener('volumechange', show);
+      show();
+      sound.hidden = false;
     }
     // Pause the slow gradient rings while they are scrolled out of view.
     if ('IntersectionObserver' in window) {

@@ -1154,29 +1154,64 @@
   // an extension port that only D2C's own frame can open. Page scripts can't
   // see the frame, read it, or talk to this script through it.
   let micFrame = null, micPort = null, micNonce = '', micRec = null, micQueue = [], micWait = 0, micGrantAsked = false;
+  // Frame load checks: a frame Chrome refuses (the page's COEP, say) still
+  // fires load, as an error page, but never says hello.
+  let micLoadTimer = 0, micFrameTries = 0, micFrameDead = false;
+  const MIC_HELLO_MS = 800;
 
   function ensureMicFrame() {
-    if (micFrame || !shadow) return;
+    if (micFrame || micFrameDead || !shadow) return;
     try {
       micNonce = crypto.randomUUID();
-      micFrame = el('iframe', 'micframe');
+      const f = el('iframe', 'micframe');
+      // Second try only: a credentialless frame also loads on pages that
+      // require CORP/COEP of everything they embed. Same D2C origin, same
+      // permission; it just gets no cookies or storage, which mic.js never uses.
+      if (micFrameTries++ > 0) f.credentialless = true;
       // The frame's URL uses a per-session id, but it runs at D2C's real
       // origin, so name that origin: the default ('src') would not match.
-      micFrame.allow = `microphone chrome-extension://${chrome.runtime.id}`;
-      micFrame.tabIndex = -1;
-      micFrame.setAttribute('aria-hidden', 'true');
-      micFrame.src = chrome.runtime.getURL('mic.html') + '#' + micNonce;
-      shadow.append(micFrame);
+      f.allow = `microphone chrome-extension://${chrome.runtime.id}`;
+      f.tabIndex = -1;
+      f.setAttribute('aria-hidden', 'true');
+      f.addEventListener('load', () => {
+        if (micFrame !== f) return;
+        clearTimeout(micLoadTimer);
+        micLoadTimer = setTimeout(() => { if (micFrame === f && !micPort) micFrameFailed(); }, MIC_HELLO_MS);
+      });
+      micFrame = f;
+      f.src = chrome.runtime.getURL('mic.html') + '#' + micNonce;
+      shadow.append(f);
     } catch {
       // Extension reloaded under us: chrome.runtime is gone.
       micFrame = null;
-      micEmit({ type: 'error', error: 'frame' });
-      micEmit({ type: 'end' });
+      micFrameDead = true;
+      micFail();
     }
+  }
+
+  // The frame loaded but never said hello: try once more (credentialless),
+  // then give up for this session so a waiting start fails at once.
+  function micFrameFailed() {
+    micFrame?.remove();
+    micFrame = null;
+    micNonce = '';
+    if (micFrameTries < 2) { ensureMicFrame(); return; }
+    micFrameDead = true;
+    if (micWait) micFail();
+  }
+
+  function micFail() {
+    clearTimeout(micWait);
+    micWait = 0;
+    micQueue = [];
+    micEmit({ type: 'error', error: 'frame' });
+    micEmit({ type: 'end' });
   }
 
   function removeMicFrame() {
     clearTimeout(micWait);
+    clearTimeout(micLoadTimer);
+    micWait = 0;
     const port = micPort;
     micPort = null;
     try { port?.disconnect(); } catch {}
@@ -1185,22 +1220,23 @@
     micNonce = '';
     micQueue = [];
     micRec = null;
+    micFrameTries = 0;
+    micFrameDead = false;
   }
 
   function micSend(msg) {
     if (micPort) {
       try { micPort.postMessage(msg); return; } catch { micPort = null; }
     }
+    if (micFrameDead) {
+      if (msg.type === 'start') setTimeout(() => { if (micFrameDead) micFail(); }, 0);
+      return;
+    }
     micQueue.push(msg);
     ensureMicFrame();
     if (msg.type === 'start' && !micWait) {
-      micWait = setTimeout(() => {
-        micWait = 0;
-        if (micPort) return;
-        micQueue = [];
-        micEmit({ type: 'error', error: 'frame' });
-        micEmit({ type: 'end' });
-      }, 5000);
+      // Last resort if the frame never even loads.
+      micWait = setTimeout(() => { micWait = 0; if (!micPort) micFail(); }, 5000);
     }
   }
 

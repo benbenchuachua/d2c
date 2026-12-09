@@ -221,7 +221,7 @@ final class OverlayController {
             return
         }
         Task {
-            guard let encoded = await entry.encoded.value else { flashCopied(false); return }
+            guard let encoded = await entry.encoded() else { flashCopied(false); return }
             ClaudeHandoff.writeImage(encoded)
             flashCopied(true)
         }
@@ -245,7 +245,7 @@ final class OverlayController {
         let target = SendTarget(rawValue: UserDefaults.standard.string(forKey: "sendTarget") ?? "") ?? .app
         close(restoreFocus: false) // clears the model; `entry` and `text` are all Send needs
         Task {
-            guard let encoded = await entry.encoded.value else {
+            guard let encoded = await entry.encoded() else {
                 onStatus?("Couldn't make the image. Try again.")
                 return
             }
