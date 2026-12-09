@@ -45,7 +45,7 @@ D2C never sells your data and shares it only as described here: with Claude (cla
 
 No account, no analytics, no tracking, no server of its own. D2C doesn't collect, store or send anything from your Claude conversations. To check that the image was attached, it looks only at attachment elements around the message box and at labels that carry the image's file name, and it checks whether the message box already has a draft (so your words start on a new line), without keeping or sending what the draft says.
 
-While D2C is open on a page, that page's own scripts can't read your spoken words, the screenshot or the drawing, and can't see or change what you type in the review step, which runs in a separate D2C frame. If a page keeps D2C's frame from loading, the review step shows your words read-only instead, still out of the page's reach, and you can edit the text in Claude after sending. Like any page, it can still see where you move the pointer.
+While D2C is open on a page, that page's own scripts can't read your spoken words, the screenshot or the image you send, and can't see or change what you type in the review step, which runs in a separate D2C frame. If a page keeps D2C's frame from loading, the review step shows your words read-only instead, still out of the page's reach, and you can edit the text in Claude after sending. Like any page, it can still see where you move the pointer, so it could work out the rough shapes you draw, but not the screenshot, the colours or your words.
 
 ## Chrome Web Store User Data Policy
 
