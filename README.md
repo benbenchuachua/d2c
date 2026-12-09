@@ -13,7 +13,7 @@ Draw on any page (or a blank canvas) while you talk, then send the drawing and y
 | | Get it |
 | --- | --- |
 | **Chrome extension** | Chrome Web Store (link coming once it's approved). Until then, load it unpacked, see [Install](#install). |
-| **Mac app** | [D2C-mac-v0.1.0.zip](https://github.com/benbenchuachua/d2c/releases/latest) from Releases. macOS 14 or later, Apple silicon and Intel. |
+| **Mac app** | [D2C-mac-v0.2.0.zip](https://github.com/benbenchuachua/d2c/releases/latest) from Releases. macOS 14 or later, Apple silicon and Intel. |
 
 **Opening the Mac app the first time.** The app isn't signed with an Apple Developer ID yet, so macOS will say it can't check it for malware. To open it anyway:
 
@@ -21,7 +21,7 @@ Draw on any page (or a blank canvas) while you talk, then send the drawing and y
 2. Right-click (or Control-click) the app and choose **Open**, then **Open** again.
 3. If there's no Open button (macOS 15 and later): try to open it once, then go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to Draw to Claude.
 
-You only do this once. To check the download, compare it with `SHA256SUMS.txt` from the same release: `shasum -a 256 D2C-mac-v0.1.0.zip`.
+You only do this once. To check the download, compare it with `SHA256SUMS.txt` from the same release: `shasum -a 256 D2C-mac-v0.2.0.zip`.
 
 D2C is an independent project, not made by or affiliated with Anthropic. Privacy: [what D2C handles and where it goes](docs/privacy.md).
 

@@ -11,6 +11,12 @@
         ],
         "createdAt": "2026-12-08T04:31:28.671Z",
         "reason": "Fake macOS desktop wallpaper in the dev-only demo video scene, not a UI glow"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "roboto",
+        "createdAt": "2026-12-09T04:24:13.424Z",
+        "reason": "Agent: Roboto is only a fallback in the overlay's system-ui stack; the overlay's type is documented in the parent DESIGN.md, not the site DESIGN.md this rule checks against"
       }
     ]
   }
