@@ -65,6 +65,8 @@ a:hover { text-decoration-color: currentColor; }
 .top { display: flex; align-items: center; justify-content: space-between; height: 72px; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; letter-spacing: -.01em; text-decoration: none; }
 .brand img { width: 26px; height: 26px; }
+/* Hovering the name gives the spiral one turn, fast then settling. */
+@keyframes spin { to { transform: rotate(360deg); } }
 .top nav { display: flex; gap: 24px; font-size: 15px; color: var(--ink-2); }
 .top nav a { text-decoration: none; transition: color .2s; }
 .top nav a:hover { color: var(--ink); }
@@ -86,8 +88,7 @@ a:hover { text-decoration-color: currentColor; }
 .said .who { color: var(--ink-3); }
 .mark { display: inline-grid; place-items: center; width: 19px; height: 19px; margin: 0 2px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; vertical-align: 1px; box-shadow: inset 0 -1.5px 0 rgba(0, 0, 0, .2); }
 .mark.r { background: var(--red); } .mark.b { background: var(--blue); } .mark.g { background: var(--green); }
-.facts { display: flex; flex-wrap: wrap; gap: 6px 0; margin: 28px 0 0; padding: 18px 0 0; border-top: 1px solid var(--rule); list-style: none; font-size: 14.5px; color: var(--ink-2); }
-.facts li + li::before { content: ""; display: inline-block; width: 3px; height: 3px; margin: 0 12px; border-radius: 50%; background: #B9BAB6; vertical-align: middle; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 28px 0 0; padding: 18px 0 0; border-top: 1px solid var(--rule); list-style: none; font-size: 14.5px; color: var(--ink-2); }
 
 /* Picker */
 .picker { position: sticky; top: 24px; }
@@ -158,6 +159,7 @@ footer nav a:hover { color: var(--ink); text-decoration: underline; text-decorat
   .ap .choice:has(input:checked)::after { animation: turn 12s steps(360) infinite; }
   .ap .get::before { animation: turn 3.5s linear infinite paused; }
   .ap .get:hover::before, .ap .get:focus-visible::before { animation-play-state: running; }
+  .brand:hover img, .brand:focus-visible img { animation: spin .9s var(--out); }
   .rest::after, .rest::before, .rest .choice::after { animation-play-state: paused !important; }
 }
 
@@ -179,7 +181,6 @@ footer nav a:hover { color: var(--ink); text-decoration: underline; text-decorat
   .choice input { top: 17px; }
   .choice .has { display: none; }
   .facts { gap: 6px 18px; font-size: 14px; }
-  .facts li + li::before { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .steps.in { animation: none; }

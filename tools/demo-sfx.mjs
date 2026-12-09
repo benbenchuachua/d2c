@@ -144,30 +144,42 @@ function swell(seed, untilEnd) {
 }
 
 // Pen scratch along one stroke. Loudness and brightness follow pointer speed;
-// the grain follows distance travelled, like paper texture under a tip.
+// a soft paper texture follows distance travelled. Tuned to glide, not crackle:
+// speed is averaged across neighbouring points and eased over ~70 ms, the
+// texture is shallow and slow, the hiss is kept low and warm, and each stroke
+// fades in and out instead of starting on a click.
 const TIP = {
-  pen: { gain: 0.6, bright: 1, grain: 0.55, body: 1 },
-  highlighter: { gain: 0.8, bright: 0.7, grain: 0.35, body: 1.3 },
-  rect: { gain: 0.8, bright: 0.85, grain: 0.45, body: 0.8 },
-  arrow: { gain: 0.9, bright: 0.9, grain: 0.5, body: 0.8 },
-  eraser: { gain: 0.5, bright: 0.6, grain: 0.3, body: 1 }
+  pen: { gain: 0.6, bright: 1, grain: 0.18, body: 1 },
+  highlighter: { gain: 0.8, bright: 0.75, grain: 0.12, body: 1.3 },
+  rect: { gain: 0.8, bright: 0.85, grain: 0.15, body: 0.8 },
+  arrow: { gain: 0.9, bright: 0.9, grain: 0.16, body: 0.8 },
+  eraser: { gain: 0.5, bright: 0.6, grain: 0.1, body: 1 }
 };
 function scratch(points, toolName, seed) {
   const tip = TIP[toolName] || TIP.pen;
   const t0 = points[0][0], t1 = points[points.length - 1][0];
-  const tail = 0.04, n = Math.round((t1 - t0 + tail) * SR) + 1;
+  const tail = 0.12, n = Math.round((t1 - t0 + tail) * SR) + 1;
   // Speed (px per video second) and distance at each logged point.
-  const sp = [0], dist = [0];
+  const raw = [0], dist = [0];
   for (let i = 1; i < points.length; i++) {
     const [ta, xa, ya] = points[i - 1], [tb, xb, yb] = points[i];
     const d = Math.hypot(xb - xa, yb - ya), dt = Math.max(1e-4, tb - ta);
-    sp.push(d / dt); dist.push(dist[i - 1] + d);
+    raw.push(d / dt); dist.push(dist[i - 1] + d);
   }
-  sp[0] = sp[1] || 0;
-  const tex = rng(seed + 7), grainTable = Array.from({ length: 4096 }, () => tex());
-  const grainAt = (s) => { const u = s / 2.5, i = Math.floor(u), fr = u - i; return grainTable[i & 4095] * (1 - fr) + grainTable[(i + 1) & 4095] * fr; };
-  const out = new Float32Array(n), r = rng(seed), f = svf(), hp = svf();
+  raw[0] = raw[1] || 0;
+  // Uneven point timing makes single-point speed spikes; average them out.
+  const sp = raw.map((_, i) => {
+    let sum = 0, w = 0;
+    for (let j = Math.max(0, i - 3); j <= Math.min(raw.length - 1, i + 3); j++) { const k = 4 - Math.abs(i - j); sum += raw[j] * k; w += k; }
+    return sum / w;
+  });
+  // Paper texture: smoothed random values every 9 px, eased between.
+  const tex = rng(seed + 7), rough = Array.from({ length: 4096 }, () => tex());
+  const grainTable = rough.map((_, i) => (rough[(i + 4095) & 4095] + 2 * rough[i] + rough[(i + 1) & 4095]) / 4);
+  const grainAt = (s) => { const u = s / 9, i = Math.floor(u), fr = u - i, e = fr * fr * (3 - 2 * fr); return grainTable[i & 4095] * (1 - e) + grainTable[(i + 1) & 4095] * e; };
+  const out = new Float32Array(n), r = rng(seed), f = svf(), hp = svf(), lp = svf();
   let k = 0, vs = 0;
+  const ease = 1 - Math.exp(-1 / (0.07 * SR)); // ~70 ms
   for (let i = 0; i < n; i++) {
     const t = t0 + i / SR;
     while (k + 1 < points.length - 1 && points[k + 1][0] <= t) k++;
@@ -178,19 +190,19 @@ function scratch(points, toolName, seed) {
       v = sp[k] * (1 - u) + sp[Math.min(k + 1, sp.length - 1)] * u;
       s = dist[k] * (1 - u) + dist[Math.min(k + 1, dist.length - 1)] * u;
     }
-    vs += (v - vs) * (1 - Math.exp(-1 / (0.012 * SR))); // ~12 ms smoothing
-    const norm = Math.min(1, vs / 1000);
-    const amp = norm ** 0.5;
-    const fc = (900 + 2600 * norm ** 0.8) * tip.bright;
+    vs += (v - vs) * ease;
+    const norm = Math.min(1, vs / 1100);
+    const amp = norm * norm * (3 - 2 * norm); // smoothstep: soft at low speed, no jumps
+    const fc = (650 + 1500 * norm) * tip.bright;
     const grain = 1 + tip.grain * grainAt(s);
-    const y = hp(f(r(), fc, 0.9).band, 380 * tip.body, 0.7).high; // band-limited hiss
-    const env = Math.min(1, (t - t0) / 0.006) * (t > t1 ? Math.exp(-(t - t1) / 0.012) : 1);
-    out[i] = y * amp * grain * env * tip.gain * 1.8;
+    const band = hp(f(r(), fc, 0.7).band, 320 * tip.body, 0.6).high;
+    const y = lp(band, 3200, 0.6).low; // take the fizz off the top
+    const env = Math.min(1, (t - t0) / 0.03) * (t > t1 ? Math.exp(-(t - t1) / 0.045) : 1);
+    out[i] = y * amp * grain * env * tip.gain * 2.1;
   }
   return out;
 }
 
-// ---------- loudness (ITU-R BS.1770-4 / EBU R128) ----------
 function biquad(b, a) {
   let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
   return (x) => { const y = b[0] * x + b[1] * x1 + b[2] * x2 - a[1] * y1 - a[2] * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; return y; };
