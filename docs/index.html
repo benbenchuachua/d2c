@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>D2C · Draw on anything, talk, send it to Claude</title>
+  <meta name="description" content="Draw on any page or a blank board while you talk. D2C numbers every mark, puts the number in your sentence, and sends both to Claude. Free Chrome extension and Mac app.">
+  <meta property="og:title" content="D2C · Draw on anything, talk, send it to Claude">
+  <meta property="og:description" content="Numbered marks plus your voice, sent to Claude. Chrome extension and Mac notch app.">
+  <meta property="og:image" content="media/d2c-demo-poster.jpg">
+  <link rel="icon" href="d2c-logo.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/schibsted-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="site.css">
+</head>
+<body>
+  <header class="wrap top">
+    <a class="brand" href="./"><img src="d2c-logo.svg" alt="">D2C</a>
+    <nav><a href="privacy.html">Privacy</a><a href="https://github.com/benbenchuachua/d2c">GitHub</a></nav>
+  </header>
+
+  <main class="wrap product">
+    <figure class="film">
+      <video id="demo" src="media/d2c-demo.mp4" poster="media/d2c-demo-poster.jpg" autoplay muted loop playsinline preload="metadata"
+        aria-label="Demo: circling parts of an architecture diagram in Chrome while asking about it, then sketching a backend on a blank board from the Mac notch"></video>
+    </figure>
+    <div class="intro">
+      <h1>D2C</h1>
+      <p class="what">Draw on any page or a blank board while you talk. D2C numbers every mark, puts the number in your sentence, and sends both to Claude.</p>
+    </div>
+    <div class="more">
+      <p class="said">“Why does the job queue <span class="mark r">1</span> back up when Postgres <span class="mark b">2</span> is slow? What are the workers <span class="mark g">3</span> doing?” <span class="who">What Claude got in the video.</span></p>
+      <ul class="facts">
+        <li>Free</li>
+        <li>Open source, MIT</li>
+        <li>No account, no tracking</li>
+        <li>Never sends without you</li>
+      </ul>
+    </div>
+
+    <aside class="picker" aria-labelledby="choose">
+      <h2 id="choose">Choose your version</h2>
+      <label class="choice">
+        <input type="radio" name="version" value="chrome" checked>
+        <span class="name">Chrome extension</span>
+        <span class="meta">Chrome, Edge, Arc and Brave · sends to claude.ai</span>
+        <span class="has"><span>Draw on any page</span><span>Blank board</span><span>Voice</span><span>Attaches to your chat</span></span>
+      </label>
+      <label class="choice">
+        <input type="radio" name="version" value="mac">
+        <span class="name">Mac notch app</span>
+        <span class="meta">macOS 14 or later · sends to the Claude app</span>
+        <span class="has"><span>Draw on your whole screen</span><span>Blank board</span><span>Voice</span><span>Lives in the notch</span></span>
+      </label>
+
+      <a class="get" id="get" href="https://github.com/benbenchuachua/d2c/releases/latest/download/d2c-chrome-extension-v0.1.0.zip">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>
+        <span id="get-label">Download Chrome extension</span><span class="size" id="get-size">31 KB</span>
+      </a>
+      <p class="sub" id="get-sub">Version 0.1.0 · Chrome Web Store listing coming soon</p>
+
+      <div class="steps" id="steps-chrome">
+        <h3>Install</h3>
+        <ol>
+          <li>Unzip the download.</li>
+          <li>Open <code>chrome://extensions</code> and turn on <b>Developer mode</b>.</li>
+          <li>Click <b>Load unpacked</b> and choose the unzipped folder.</li>
+          <li>On any page, click the D2C button or press <span class="combo"><kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>D</kbd></span>.</li>
+        </ol>
+      </div>
+      <div class="steps" id="steps-mac" hidden>
+        <h3>Install</h3>
+        <ol>
+          <li>Unzip the download and drag <b>Draw to Claude</b> into Applications.</li>
+          <li>Right-click the app and choose <b>Open</b>, then <b>Open</b> again. It isn't notarized by Apple yet, so this is needed once. No Open button? Use <b>Open Anyway</b> in System Settings › Privacy &amp; Security.</li>
+          <li>Hover the notch, or press <span class="combo"><kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>D</kbd></span>.</li>
+        </ol>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="wrap">
+    <span>D2C is an independent project, not made by or affiliated with Anthropic.</span>
+    <nav><a href="privacy.html">Privacy</a><a href="https://github.com/benbenchuachua/d2c">Source</a><a href="https://github.com/benbenchuachua/d2c/blob/main/LICENSE">MIT License</a></nav>
+  </footer>
+
+  <script>
+    const RELEASE = 'https://github.com/benbenchuachua/d2c/releases/latest/download/';
+    const VERSIONS = {
+      chrome: { label: 'Download Chrome extension', size: '31 KB', file: 'd2c-chrome-extension-v0.1.0.zip', sub: 'Version 0.1.0 · Chrome Web Store listing coming soon' },
+      mac: { label: 'Download for Mac', size: '0.7 MB', file: 'D2C-mac-v0.1.0.zip', sub: 'Version 0.1.0 · Apple silicon and Intel' }
+    };
+    const $ = (id) => document.getElementById(id);
+    function choose(v, animate) {
+      const d = VERSIONS[v];
+      document.querySelector(`input[value="${v}"]`).checked = true;
+      $('get').href = RELEASE + d.file;
+      $('get-label').textContent = d.label;
+      $('get-size').textContent = d.size;
+      $('get-sub').textContent = d.sub;
+      for (const k of Object.keys(VERSIONS)) {
+        const s = $('steps-' + k);
+        s.hidden = k !== v;
+        s.classList.toggle('in', animate && k === v);
+      }
+    }
+    document.querySelectorAll('input[name="version"]').forEach((r) =>
+      r.addEventListener('change', () => { choose(r.value, true); history.replaceState(null, '', '#' + r.value); }));
+    // Start on the link's choice, else the Mac app for Safari and other non-Chromium browsers on a Mac.
+    const fromLink = location.hash.slice(1);
+    const onMac = /Mac/.test(navigator.platform) && !/Chrome|Chromium|Edg\//.test(navigator.userAgent);
+    choose(VERSIONS[fromLink] ? fromLink : onMac ? 'mac' : 'chrome', false);
+    // Reduced motion: show the first frame with controls instead of autoplaying.
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const v = $('demo'); v.removeAttribute('autoplay'); v.pause(); v.controls = true;
+    }
+  </script>
+</body>
+</html>

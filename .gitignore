@@ -1,0 +1,8 @@
+mac-notch-app/.build/
+mac-notch-app/build/
+dist/
+.DS_Store
+.impeccable/review/
+.impeccable/mocks/
+.impeccable/hook.cache.json
+devlog/

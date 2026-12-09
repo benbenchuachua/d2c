@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Fieldnote: pricing (demo page for store screenshots)</title>
+  <!-- Made-up product, made-up content. Only used to take Chrome Web Store screenshots. -->
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1E2230; background: #F6F5F1; }
+    header { display: flex; align-items: center; gap: 28px; height: 60px; padding: 0 40px; background: #fff; border-bottom: 1px solid #E7E5DF; }
+    .logo { font-weight: 700; font-size: 17px; letter-spacing: -.01em; display: flex; align-items: center; gap: 8px; }
+    .logo i { width: 18px; height: 18px; border-radius: 5px; background: #3B6E5A; display: inline-block; }
+    header nav { display: flex; gap: 22px; color: #5A5F6E; }
+    header .cta { margin-left: auto; padding: 8px 14px; border-radius: 8px; background: #1E2230; color: #fff; font-weight: 600; }
+    main { max-width: 1060px; margin: 0 auto; padding: 44px 40px; }
+    h1 { font-size: 34px; letter-spacing: -.02em; margin: 0 0 6px; }
+    .sub { color: #5A5F6E; margin: 0 0 32px; }
+    .plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+    .plan { background: #fff; border: 1px solid #E7E5DF; border-radius: 14px; padding: 22px; }
+    .plan h2 { margin: 0; font-size: 16px; }
+    .price { font-size: 30px; font-weight: 700; margin: 10px 0 2px; letter-spacing: -.02em; }
+    .price small { font-size: 14px; color: #5A5F6E; font-weight: 400; }
+    .plan ul { padding: 0; margin: 16px 0 20px; list-style: none; color: #3D4252; }
+    .plan li { padding: 4px 0; }
+    .plan button { all: unset; display: block; text-align: center; padding: 9px; border-radius: 8px; border: 1px solid #D5D3CC; font-weight: 600; }
+    .plan.best { border-color: #3B6E5A; }
+    .plan.best button { background: #3B6E5A; border-color: #3B6E5A; color: #fff; }
+    .faq { margin-top: 30px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .faq div { background: #fff; border: 1px solid #E7E5DF; border-radius: 14px; padding: 18px 22px; color: #3D4252; }
+    .faq b { display: block; color: #1E2230; margin-bottom: 4px; }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="logo"><i></i>Fieldnote</span>
+    <nav><span>Product</span><span>Pricing</span><span>Docs</span><span>Changelog</span></nav>
+    <span class="cta">Start free</span>
+  </header>
+  <main>
+    <h1>Simple pricing</h1>
+    <p class="sub">Notes for field teams. Start free, upgrade when your team grows.</p>
+    <div class="plans">
+      <div class="plan"><h2>Starter</h2><div class="price">$0 <small>/ month</small></div>
+        <ul><li>3 notebooks</li><li>Offline sync</li><li>Photo notes</li></ul><button>Get started</button></div>
+      <div class="plan best"><h2>Team</h2><div class="price">$12 <small>/ user / month</small></div>
+        <ul><li>Unlimited notebooks</li><li>Shared maps</li><li>Export to CSV</li></ul><button>Try Team free</button></div>
+      <div class="plan"><h2>Enterprise</h2><div class="price">Custom</div>
+        <ul><li>SSO and audit log</li><li>Data residency</li><li>Priority support</li></ul><button>Contact sales</button></div>
+    </div>
+    <div class="faq">
+      <div><b>Can I switch plans later?</b>Yes, any time. Changes apply from your next bill.</div>
+      <div><b>Do you offer discounts?</b>Nonprofits and schools get 50% off the Team plan.</div>
+    </div>
+  </main>
+</body>
+</html>

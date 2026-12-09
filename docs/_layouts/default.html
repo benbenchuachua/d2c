@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ page.title }}</title>
+  <link rel="icon" href="{{ '/d2c-logo.svg' | relative_url }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ '/site.css' | relative_url }}">
+</head>
+<body>
+  <header class="wrap top">
+    <a class="brand" href="{{ '/' | relative_url }}"><img src="{{ '/d2c-logo.svg' | relative_url }}" alt="">D2C</a>
+    <nav><a href="{{ '/#get' | relative_url }}">Download</a><a href="https://github.com/benbenchuachua/d2c">GitHub</a></nav>
+  </header>
+  <main class="wrap prose">
+{{ content }}
+  </main>
+  <footer class="wrap">
+    <span>D2C is an independent project, not made by or affiliated with Anthropic.</span>
+    <nav><a href="{{ '/privacy.html' | relative_url }}">Privacy</a><a href="https://github.com/benbenchuachua/d2c">Source</a><a href="https://github.com/benbenchuachua/d2c/blob/main/LICENSE">MIT License</a></nav>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>D2C demo scene</title>
+  <!-- A generic Mac desktop for the demo video. Not a real screen: made-up
+       browser chrome, made-up page, and an HTML copy of the notch capsule. -->
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 1280px; height: 800px; overflow: hidden; }
+    html { font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body { font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1C2024;
+      background: radial-gradient(1200px 700px at 20% 10%, #8FA8C8 0%, transparent 60%),
+                  radial-gradient(1000px 800px at 90% 90%, #C9A98F 0%, transparent 55%),
+                  linear-gradient(160deg, #6F86A6, #A99A8C); }
+
+    .menubar { position: absolute; inset: 0 0 auto 0; height: 32px; display: flex; align-items: center; gap: 18px;
+      padding: 0 16px; color: #fff; font-weight: 500; background: rgba(22,24,30,.62); backdrop-filter: blur(20px); }
+    .menubar b { font-weight: 700; }
+    .menubar .right { margin-left: auto; display: flex; gap: 14px; align-items: center; }
+    .menubar .glyph { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; opacity: .9; }
+
+    /* The notch and the D2C capsule that drops out of it. */
+    .notch { position: absolute; top: 0; left: 50%; width: 190px; height: 32px; transform: translateX(-50%);
+      background: #000; border-radius: 0 0 10px 10px; z-index: 5; }
+    .capsule { position: absolute; top: 40px; left: 50%; display: flex; align-items: center; gap: 6px; padding: 6px;
+      background: #2B2D31; border-radius: 999px; box-shadow: 0 6px 20px rgba(0,0,0,.28), inset 0 0 0 1px rgba(255,255,255,.08);
+      transform: translateX(-50%) scale(.55); transform-origin: 50% 0; opacity: 0; z-index: 5;
+      transition: transform .34s cubic-bezier(.34,1.4,.5,1), opacity .2s ease; }
+    .capsule.open { transform: translateX(-50%) scale(1); opacity: 1; }
+    .capsule i { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.06); color: #C9CCD1; transition: transform .12s, background .12s; }
+    .capsule i.primary { background: rgba(251,251,249,.9); color: #2B2D31; }
+    .capsule i.hot { transform: scale(1.06); background: #FBFBF9; }
+    .capsule .dot { width: 4px; height: 4px; border-radius: 50%; background: rgba(255,255,255,.16); margin: 0 4px; }
+    .capsule svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .label { position: absolute; top: 96px; left: 50%; transform: translateX(-50%); padding: 5px 11px; border-radius: 12px;
+      background: rgba(43,45,49,.94); color: #FBFBF9; font-size: 12px; font-weight: 500; opacity: 0; transition: opacity .14s; z-index: 5; white-space: nowrap; }
+    .label.on { opacity: 1; }
+
+    /* A generic browser window. */
+    .window { position: absolute; left: 70px; top: 62px; width: 1140px; height: 700px; border-radius: 12px; overflow: hidden;
+      background: #fff; box-shadow: 0 30px 80px rgba(20,24,40,.35), 0 0 0 1px rgba(0,0,0,.12); transition: opacity .4s, transform .4s; }
+    .window.away { opacity: 0; transform: translateY(14px) scale(.98); }
+    .chrome { height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 14px; background: #ECECEA; border-bottom: 1px solid #DAD9D4; }
+    .lights { display: flex; gap: 7px; }
+    .lights span { width: 12px; height: 12px; border-radius: 50%; background: #E2635A; }
+    .lights span:nth-child(2) { background: #E8B74A; } .lights span:nth-child(3) { background: #5DB862; }
+    .address { flex: 1; height: 28px; border-radius: 8px; background: #fff; display: flex; align-items: center; padding: 0 12px; color: #5A5F6E; }
+    .ext { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; transition: background .15s; }
+    .ext.press { background: #DAD9D4; }
+    .ext img { width: 18px; height: 18px; }
+    iframe { display: block; width: 100%; height: calc(100% - 46px); border: 0; }
+
+    /* Captions that say which app this is. */
+    .caption { position: absolute; left: 24px; bottom: 22px; padding: 8px 14px; border-radius: 999px; background: rgba(43,45,49,.92);
+      color: #FBFBF9; font-size: 14px; font-weight: 600; z-index: 2147483647; opacity: 0; transform: translateY(6px); transition: opacity .25s, transform .25s; }
+    .caption.on { opacity: 1; transform: none; }
+    .caption.top { bottom: auto; top: 22px; }
+    .caption small { font-weight: 400; color: #C9CCD1; margin-left: 6px; font-size: 13px; }
+
+    .cursor { position: fixed; left: 0; top: 0; width: 22px; height: 22px; pointer-events: none; z-index: 2147483647; transform: translate(-2px, -2px); }
+
+    /* End card. The swirl draws itself while turning into place, then the
+       letters rise in one by one, then the lines under them. */
+    .endcard { position: fixed; inset: 0; display: grid; place-items: center; background: #FBFBF9; z-index: 2147483647; opacity: 0; transition: opacity .35s ease; pointer-events: none; }
+    .endcard.on { opacity: 1; }
+    .lockup { display: flex; align-items: center; gap: 36px; }
+    .endcard .swirl { width: 184px; height: 184px; overflow: visible; transform: rotate(-40deg) scale(.82); }
+    .endcard .swirl path { stroke-dasharray: 1; stroke-dashoffset: 1; }
+    .endcard.on .swirl { animation: swirl-turn 1.15s cubic-bezier(.2,.9,.25,1) .12s forwards; }
+    .endcard.on .swirl path { animation: swirl-draw .95s cubic-bezier(.55,0,.25,1) .12s forwards; }
+    @keyframes swirl-turn { to { transform: none; } }
+    @keyframes swirl-draw { to { stroke-dashoffset: 0; } }
+    .endcard h1 { margin: 0; display: flex; font-size: 112px; line-height: 1; letter-spacing: -.035em; color: #2B2D31; font-weight: 700; }
+    .endcard h1 span, .endcard p { opacity: 0; transform: translateY(18px); }
+    .endcard.on h1 span { animation: rise .6s cubic-bezier(.16,1,.3,1) forwards; }
+    .endcard.on h1 span:nth-child(1) { animation-delay: .62s; }
+    .endcard.on h1 span:nth-child(2) { animation-delay: .7s; }
+    .endcard.on h1 span:nth-child(3) { animation-delay: .78s; }
+    .endcard p { margin: 14px 0 0; font-size: 25px; color: #4A4D55; }
+    .endcard p.sub { margin-top: 10px; font-size: 17px; color: #5F626A; }
+    .endcard.on p { animation: rise .6s cubic-bezier(.16,1,.3,1) .95s forwards; }
+    .endcard.on p.sub { animation-delay: 1.08s; }
+    @keyframes rise { to { opacity: 1; transform: none; } }
+  </style>
+</head>
+<body>
+  <div class="menubar"><b>Finder</b><span>File</span><span>Edit</span><span>View</span><span>Window</span>
+    <div class="right"><span class="glyph"></span><span>Tue 9:41</span></div></div>
+  <div class="notch"></div>
+  <div class="capsule" id="capsule">
+    <i class="primary" id="btn-draw"><svg viewBox="0 0 24 24"><path d="M4 18c3-6 6 2 9-4M15 7l3-3 2 2-3 3z"/></svg></i>
+    <i class="primary" id="btn-board"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 15l6-6"/></svg></i>
+    <span class="dot"></span>
+    <i><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg></i>
+    <i><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></i>
+    <i><svg viewBox="0 0 24 24"><path d="M12 4v8M7 7a7 7 0 1 0 10 0"/></svg></i>
+  </div>
+  <div class="label" id="label">Blank board  ⌃⌥B</div>
+
+  <div class="window" id="window">
+    <div class="chrome">
+      <div class="lights"><span></span><span></span><span></span></div>
+      <div class="address" id="address">fieldnote.example/pricing</div>
+      <div class="ext" id="ext" title="D2C"><img src="../icons/icon32.png" alt=""></div>
+    </div>
+    <iframe id="page" src="store-page.html"></iframe>
+  </div>
+
+  <div class="caption" id="caption"></div>
+  <div class="endcard" id="endcard"><div class="lockup">
+    <svg class="swirl" viewBox="0 0 100 100" fill="none" aria-hidden="true"><path pathLength="1" d="M66.69 5.48 L64.78 5.42 L62.89 5.44 L61.00 5.51 L59.13 5.65 L57.27 5.86 L55.42 6.13 L53.60 6.46 L51.80 6.86 L50.02 7.31 L48.26 7.83 L46.53 8.40 L44.83 9.03 L43.16 9.72 L41.53 10.46 L39.92 11.25 L38.36 12.09 L36.83 12.99 L35.34 13.93 L33.89 14.92 L32.48 15.96 L31.11 17.04 L29.79 18.16 L28.52 19.32 L27.29 20.52 L26.11 21.76 L24.98 23.03 L23.89 24.34 L22.86 25.67 L21.88 27.04 L20.96 28.43 L20.08 29.85 L19.26 31.29 L18.50 32.75 L17.79 34.23 L17.13 35.72 L16.53 37.24 L15.99 38.76 L15.50 40.30 L15.06 41.84 L14.69 43.40 L14.36 44.96 L14.10 46.52 L13.89 48.08 L13.73 49.64 L13.63 51.20 L13.59 52.76 L13.60 54.31 L13.66 55.85 L13.78 57.38 L13.94 58.90 L14.16 60.40 L14.44 61.89 L14.76 63.36 L15.13 64.82 L15.55 66.25 L16.02 67.66 L16.53 69.05 L17.09 70.42 L17.70 71.75 L18.35 73.06 L19.04 74.34 L19.77 75.59 L20.54 76.81 L21.35 77.99 L22.19 79.14 L23.08 80.26 L23.99 81.34 L24.94 82.38 L25.92 83.38 L26.93 84.35 L27.97 85.27 L29.04 86.16 L30.13 87.00 L31.24 87.80 L32.38 88.56 L33.54 89.27 L34.71 89.94 L35.91 90.56 L37.11 91.15 L38.34 91.68 L39.57 92.17 L40.82 92.62 L42.07 93.02 L43.34 93.37 L44.61 93.68 L45.88 93.94 L47.15 94.16 L48.43 94.33 L49.71 94.46 L50.98 94.54 L52.25 94.58 L53.52 94.57 L54.78 94.52 L56.03 94.42 L57.27 94.28 L58.50 94.10 L59.71 93.88 L60.92 93.62 L62.10 93.32 L63.28 92.97 L64.43 92.59 L65.56 92.17 L66.68 91.71 L67.77 91.22 L68.84 90.69 L69.88 90.12 L70.90 89.53 L71.90 88.90 L72.87 88.24 L73.81 87.55 L74.72 86.82 L75.60 86.08 L76.45 85.30 L77.27 84.50 L78.06 83.67 L78.81 82.83 L79.54 81.96 L80.22 81.06 L80.88 80.15 L81.49 79.23 L82.08 78.28 L82.62 77.32 L83.14 76.34 L83.61 75.36 L84.05 74.36 L84.45 73.35 L84.81 72.33 L85.14 71.31 L85.43 70.27 L85.68 69.24 L85.89 68.20 L86.07 67.16 L86.21 66.11 L86.32 65.07 L86.38 64.03 L86.41 62.99 L86.41 61.96 L86.36 60.93 L86.29 59.91 L86.17 58.90 L86.03 57.89 L85.85 56.90 L85.63 55.91 L85.38 54.94 L85.10 53.99 L84.79 53.05 L84.45 52.12 L84.07 51.21 L83.67 50.32 L83.24 49.44 L82.78 48.59 L82.29 47.76 L81.77 46.94 L81.23 46.15 L80.67 45.38 L80.08 44.64 L79.47 43.92 L78.84 43.22 L78.18 42.56 L77.51 41.91 L76.81 41.29 L76.10 40.71 L75.38 40.14 L74.63 39.61 L73.87 39.10 L73.10 38.63 L72.32 38.18 L71.52 37.76 L70.71 37.38 L69.90 37.02 L69.07 36.69 L68.24 36.39 L67.40 36.13 L66.56 35.89 L65.71 35.69 L64.87 35.51 L64.01 35.37 L63.16 35.25 L62.31 35.17 L61.46 35.11 L60.61 35.09 L59.77 35.09 L58.93 35.13 L58.09 35.19 L57.27 35.28 L56.45 35.40 L55.63 35.55 L54.83 35.73 L54.04 35.93 L53.26 36.16 L52.49 36.41 L51.73 36.69 L50.99 37.00 L50.26 37.33 L49.55 37.68 L48.85 38.06 L48.17 38.46 L47.50 38.88 L46.86 39.32 L46.23 39.78 L45.62 40.26 L45.03 40.76 L44.47 41.28 L43.92 41.81 L43.39 42.36 L42.89 42.93 L42.41 43.51 L41.95 44.10 L41.51 44.71 L41.10 45.33 L40.71 45.96 L40.35 46.60 L40.00 47.25 L39.69 47.91 L39.40 48.58 L39.13 49.25 L38.89 49.93 L38.67 50.62 L38.48 51.30 L38.31 51.99 L38.16 52.69 L38.05 53.38 L37.95 54.08 L37.88 54.78 L37.84 55.47 L37.82 56.16 L37.82 56.85 L37.85 57.54 L37.90 58.22 L37.98 58.90 L38.08 59.57 L38.20 60.23 L38.34 60.88 L38.51 61.53 L38.69 62.17 L38.90 62.80 L39.13 63.42 L39.38 64.02 L39.65 64.62 L39.94 65.20" stroke="#D9622B" stroke-width="10.85" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div><h1><span>D</span><span>2</span><span>C</span></h1><p>Draw on anything, talk, send it to Claude.</p><p class="sub">Chrome extension · Mac notch app</p></div>
+  </div></div>
+
+  <svg class="cursor" id="cursor" viewBox="0 0 22 22"><path d="M3 2l14 9-6.2 1.3L7.4 18z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    // ?page=architecture-page.html&url=fieldnote.example/docs/sync picks what the browser window shows.
+    const q = new URLSearchParams(location.search);
+    if (q.get('page')) $('page').src = q.get('page');
+    if (q.get('url')) $('address').textContent = q.get('url');
+    window.scene = {
+      cursor(x, y) { const c = $('cursor'); c.style.left = x + 'px'; c.style.top = y + 'px'; },
+      raiseCursor() { $('caption').classList.add('top'); document.documentElement.append($('cursor'), $('caption')); },
+      caption(html) { const c = $('caption'); if (html) { c.innerHTML = html; c.classList.add('on'); } else c.classList.remove('on'); },
+      pressExt(on) { $('ext').classList.toggle('press', on); },
+      capsule(open) { $('capsule').classList.toggle('open', open); },
+      hot(on) { $('btn-board').classList.toggle('hot', on); $('label').classList.toggle('on', on); },
+      label(on) { $('label').classList.toggle('on', on); },
+      windowAway(on) { $('window').classList.toggle('away', on); },
+      endcard() { document.documentElement.append($('endcard')); $('endcard').classList.add('on'); },
+      rect(id) { const r = $(id).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }
+    };
+  </script>

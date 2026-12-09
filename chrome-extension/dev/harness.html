@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>D2C: overlay harness</title>
+  <style>
+    body { margin: 0; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1C2024; background: #FAFAF7; }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 14px 24px; border-bottom: 1px solid #E6E5E0; background: #fff; }
+    main { padding: 24px; display: grid; grid-template-columns: 220px 1fr; gap: 24px; }
+    nav a { display: block; padding: 6px 0; color: #3A3A38; text-decoration: none; }
+    .card { background: #fff; border: 1px solid #E6E5E0; border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+    button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid #D9D8D2; background: #fff; cursor: pointer; }
+    #out img { max-width: 100%; border: 1px solid #E6E5E0; border-radius: 8px; }
+    #out pre { white-space: pre-wrap; background: #F4F3EE; padding: 10px; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>Acme Dashboard</strong>
+    <div>
+      <button id="open-screen" type="button">Open overlay (page mode)</button>
+      <button id="open-blank" type="button">Open overlay (blank)</button>
+    </div>
+  </header>
+  <main>
+    <nav><a href="#">Overview</a><a href="#">Reports</a><a href="#">Settings</a></nav>
+    <section>
+      <div class="card"><h2 style="margin-top:0">Revenue</h2><p>$48,210 this month, up 12%.</p><button type="button">Save</button></div>
+      <div class="card"><h2 style="margin-top:0">Filters</h2><p>Region · Plan · Date range</p></div>
+      <div class="card" id="out"><h2 style="margin-top:0">Last send</h2><p>Nothing sent yet.</p></div>
+    </section>
+  </main>
+  <script src="../overlay.js"></script>
+  <script>
+    // Stand-in for chrome.tabs.captureVisibleTab: paint a rough copy of this page.
+    function fakeScreenshot() {
+      const dpr = window.devicePixelRatio || 1, w = innerWidth, h = innerHeight;
+      const c = document.createElement('canvas');
+      c.width = w * dpr; c.height = h * dpr;
+      const x = c.getContext('2d');
+      x.scale(dpr, dpr);
+      x.fillStyle = '#FAFAF7'; x.fillRect(0, 0, w, h);
+      x.fillStyle = '#fff'; x.fillRect(0, 0, w, 56);
+      x.fillStyle = '#E6E5E0'; x.fillRect(0, 56, w, 1);
+      x.fillStyle = '#1C2024'; x.font = '600 15px -apple-system, sans-serif'; x.fillText('Acme Dashboard', 24, 34);
+      x.font = '15px -apple-system, sans-serif';
+      ['Overview', 'Reports', 'Settings'].forEach((t, i) => x.fillText(t, 24, 100 + i * 34));
+      const card = (y, title, body) => {
+        x.fillStyle = '#fff'; x.strokeStyle = '#E6E5E0';
+        x.beginPath(); x.roundRect(268, y, w - 292, 120, 12); x.fill(); x.stroke();
+        x.fillStyle = '#1C2024'; x.font = '600 20px -apple-system, sans-serif'; x.fillText(title, 288, y + 38);
+        x.font = '15px -apple-system, sans-serif'; x.fillText(body, 288, y + 70);
+      };
+      card(80, 'Revenue', '$48,210 this month, up 12%.');
+      x.strokeStyle = '#D9D8D2'; x.beginPath(); x.roundRect(288, 162, 56, 28, 8); x.stroke();
+      x.fillStyle = '#1C2024'; x.fillText('Save', 300, 181);
+      card(216, 'Filters', 'Region · Plan · Date range');
+      return c.toDataURL('image/png');
+    }
+    document.getElementById('open-screen').onclick = () =>
+      window.__drawToClaude.open({ mode: 'screen', screenshot: fakeScreenshot() });
+    document.getElementById('open-blank').onclick = () =>
+      window.__drawToClaude.open({ mode: 'blank' });
+    window.addEventListener('dtc:send', (e) => {
+      const out = document.getElementById('out');
+      out.innerHTML = '<h2 style="margin-top:0">Last send</h2>';
+      const img = new Image(); img.src = e.detail.image; img.id = 'sent-image';
+      const pre = document.createElement('pre'); pre.id = 'sent-text'; pre.textContent = e.detail.text || '(no text)';
+      out.append(img, pre);
+    });
+  </script>
+</body>
+</html>

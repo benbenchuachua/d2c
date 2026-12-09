@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "radial-halo",
+        "value": "*",
+        "files": [
+          "chrome-extension/dev/demo-scene.html"
+        ],
+        "createdAt": "2026-12-08T04:31:28.671Z",
+        "reason": "Fake macOS desktop wallpaper in the dev-only demo video scene, not a UI glow"
+      }
+    ]
+  }
+}
