@@ -67,6 +67,7 @@ struct OverlayView: View {
                     .offset(y: entrance.tray || reduceMotion ? 0 : 16)
             }
             .padding(.bottom, 20)
+            .modifier(LedgeCover(tips: tips))
             .animation(model.keysOpen ? Ledge.spring(reduceMotion) : Ledge.exit(reduceMotion), value: model.keysOpen)
             .animation(model.toast != nil ? Ledge.spring(reduceMotion) : Ledge.exit(reduceMotion), value: model.toast)
             .opacity(model.previewOpen ? 0 : 1)
@@ -135,22 +136,23 @@ struct Tray: View {
             .padding(.horizontal, 2)
             separator
             HStack(spacing: 2) {
-                tool(.pen, "pencil", "Pen", "P")
-                tool(.highlighter, "highlighter", "Highlighter", "H")
-                tool(.arrow, "arrow.up.right", "Arrow", "A")
-                tool(.rect, "rectangle", "Box", "B")
-                tool(.eraser, "eraser", "Eraser", "E")
+                tool(.pen, .pen, "Pen", "P")
+                tool(.highlighter, .highlighter, "Highlighter", "H")
+                tool(.arrow, .arrow, "Arrow", "A")
+                tool(.rect, .rect, "Box", "B")
+                tool(.eraser, .eraser, "Eraser", "E")
             }
             separator
             HStack(spacing: 2) {
-                icon(model.listening ? "mic.fill" : "mic",
+                // Live is the outline mic on the accent fill.
+                icon(.mic,
                      .init(id: "mic", label: model.listening ? "Stop talking" : "Talk",
                            keys: [model.listening ? "M" : "Space"]),
                      selected: model.listening, live: model.listening, action: actions.toggleMic)
-                icon(backgroundSymbol, .init(id: "bg", label: "Background: \(model.background.label)", keys: ["G"])) {
+                icon(backgroundGlyph, .init(id: "bg", label: "Background: \(model.background.label)", keys: ["G"])) {
                     model.cycleBackground()
                 }
-                icon("keyboard", .init(id: "keys", label: "Shortcuts", keys: ["?"]),
+                icon(.keys, .init(id: "keys", label: "Shortcuts", keys: ["?"]),
                      selected: model.keysOpen, action: actions.toggleKeys)
                 // Leaving should never be a guess: the close button says its key.
                 Button {
@@ -158,7 +160,7 @@ struct Tray: View {
                     actions.cancel()
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "xmark").font(.system(size: 13, weight: .medium))
+                        LedgeIcon.Glyph.close.view
                         Keycap(key: "Esc")
                     }
                     .padding(.leading, 10).padding(.trailing, 7)
@@ -190,6 +192,7 @@ struct Tray: View {
                 if let tip = tips.tip, let anchor = anchors[tip.id] {
                     let r = proxy[anchor]
                     TipBubble(tip: tip)
+                        .ledgeFrame("tip")
                         .position(x: r.midX, y: -10 - TipBubble.height / 2)
                         .id(tip.id)
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 2)))
@@ -200,12 +203,12 @@ struct Tray: View {
         }
     }
 
-    private var backgroundSymbol: String {
+    private var backgroundGlyph: LedgeIcon.Glyph {
         switch model.background {
-        case .screen: return "display"
-        case .white: return "square"
-        case .grid: return "square.grid.3x3"
-        case .dots: return "circle.grid.3x3"
+        case .screen: return .screen
+        case .white: return .white
+        case .grid: return .grid
+        case .dots: return .dots
         }
     }
 
@@ -250,19 +253,17 @@ struct Tray: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func tool(_ t: Tool, _ symbol: String, _ label: String, _ key: String) -> some View {
-        icon(symbol, .init(id: t.rawValue, label: label, keys: [key]), selected: model.tool == t) { model.tool = t }
+    private func tool(_ t: Tool, _ glyph: LedgeIcon.Glyph, _ label: String, _ key: String) -> some View {
+        icon(glyph, .init(id: t.rawValue, label: label, keys: [key]), selected: model.tool == t) { model.tool = t }
     }
 
-    private func icon(_ symbol: String, _ tip: TipCenter.Tip, selected: Bool = false, live: Bool = false,
+    private func icon(_ glyph: LedgeIcon.Glyph, _ tip: TipCenter.Tip, selected: Bool = false, live: Bool = false,
                       action: @escaping () -> Void) -> some View {
         Button {
             tips.dismiss()
             action()
         } label: {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .regular))
-                .frame(width: 18, height: 18)
+            glyph.view
         }
         .buttonStyle(TrayIconStyle(selected: selected, live: live))
         .trayTip(tip, tips)
@@ -341,6 +342,7 @@ struct StatusPill: View {
     @ObservedObject var model: DrawingModel
     var reduceMotion = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.ledgeCovered) private var covered
 
     var body: some View {
         HStack(spacing: 8) {
@@ -366,6 +368,9 @@ struct StatusPill: View {
         .frame(maxWidth: 720)
         .fixedSize(horizontal: true, vertical: false)
         .ledgeFloat(Capsule(), fill: Ledge.board.opacity(reduceTransparency ? 1 : 0.96))
+        .ledgeFrame("pill")
+        .opacity(covered ? 0 : 1) // a tooltip is over it
+        .animation(Ledge.ease(reduceMotion), value: covered)
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
     }
@@ -396,8 +401,8 @@ struct StatusPill: View {
                     let face = s.tool == .highlighter ? Color(nsColor: Palette.graphite) : Color(nsColor: s.color)
                     let symbol = n <= 50 ? "\(n).circle.fill" : "circle.fill"
                     t = t + Text(first ? "" : " ")
-                        + Text(Image(systemName: symbol)).font(.system(size: 16)).foregroundColor(face)
-                        .baselineOffset(-2)
+                        + Text(Image(systemName: symbol)).font(.system(size: 20)).foregroundColor(face)
+                        .baselineOffset(-3)
                 }
             }
             first = false
@@ -471,8 +476,7 @@ struct KeysSheet: View {
             HStack(spacing: 6) {
                 Text("Shortcuts").font(Ledge.strong).foregroundStyle(Ledge.onGraphite)
                 Spacer()
-                Keycap(key: "?", compact: true)
-                Text("to close").foregroundStyle(Ledge.onGraphite2)
+                Text("? to close").foregroundStyle(Ledge.onGraphite2)
             }
             .padding(.bottom, 8)
             Grid(horizontalSpacing: 32, verticalSpacing: 0) {
@@ -548,8 +552,7 @@ struct PreviewSheet: View {
                     .padding(.top, 4)
                 editor.padding(.top, 14)
                 Toggle("Crop to the drawing", isOn: $model.cropToDrawing)
-                    .toggleStyle(.checkbox)
-                    .tint(Ledge.accent)
+                    .toggleStyle(InkCheckboxStyle())
                     .disabled(model.strokes.isEmpty)
                     .padding(.top, 14)
                 HStack(spacing: 10) {

@@ -106,7 +106,7 @@ enum SelfTest {
         let page = Exporter.image(from: model, crop: false)
 
         // Tray, idle, with the words that came in.
-        render(stage(page, size: size, crop: 260) {
+        await render(stage(page, size: size, crop: 260) {
             VStack(spacing: 10) {
                 StatusPill(model: model)
                 Tray(model: model, actions: noop, tips: TipCenter())
@@ -114,15 +114,16 @@ enum SelfTest {
         }, to: "\(outDir)/mac-tray.png")
 
         // Tooltip over the pen.
-        render(stage(page, size: size, crop: 260) {
+        let penTip = TipCenter(showing: .init(id: "pen", label: "Pen", keys: ["P"]))
+        await render(stage(page, size: size, crop: 260, tips: penTip) {
             VStack(spacing: 10) {
                 StatusPill(model: model)
-                Tray(model: model, actions: noop, tips: TipCenter(showing: .init(id: "pen", label: "Pen", keys: ["P"])))
+                Tray(model: model, actions: noop, tips: penTip)
             }
         }, to: "\(outDir)/mac-tooltip.png")
 
         // Shortcut sheet above the tray.
-        render(stage(page, size: size, crop: 480) {
+        await render(stage(page, size: size, crop: 480) {
             VStack(spacing: 10) {
                 KeysSheet()
                 Tray(model: model, actions: noop, tips: TipCenter())
@@ -143,7 +144,7 @@ enum SelfTest {
         live.commitLive()
         live.updateLive("bigger and move this")
         live.meter.set([0.62, 0.9, 0.75, 0.4])
-        render(stage(Exporter.image(from: live, crop: false), size: size, crop: 260) {
+        await render(stage(Exporter.image(from: live, crop: false), size: size, crop: 260) {
             VStack(spacing: 10) {
                 StatusPill(model: live)
                 Tray(model: live, actions: noop, tips: TipCenter())
@@ -169,16 +170,16 @@ enum SelfTest {
         notch.setExpanded(true)
         notch.hover("Draw on screen", true)
         let island = CGSize(width: max(notch.expandedWidth, notch.notchSize.width), height: notch.expandedHeight)
-        render(desk(size: island) { NotchView(controller: notch) }, to: "\(outDir)/mac-capsule.png")
+        await render(desk(size: island) { NotchView(controller: notch) }, to: "\(outDir)/mac-capsule.png")
         notch.hover("Draw on screen", false)
         notch.flash("Pasted into Claude. Check it, then press Return to send.")
-        render(desk(size: island) { NotchView(controller: notch) }, to: "\(outDir)/mac-capsule-message.png")
+        await render(desk(size: island) { NotchView(controller: notch) }, to: "\(outDir)/mac-capsule-message.png")
         NSApp.terminate(nil)
     }
 
     /// The bottom of a fake page with the overlay controls on it, as they sit
     /// on screen: bottom 20, centred.
-    private static func stage<V: View>(_ page: CGImage?, size: CGSize, crop: CGFloat,
+    private static func stage<V: View>(_ page: CGImage?, size: CGSize, crop: CGFloat, tips: TipCenter? = nil,
                                        @ViewBuilder _ content: () -> V) -> some View {
         ZStack(alignment: .bottom) {
             if let page {
@@ -186,7 +187,7 @@ enum SelfTest {
             } else {
                 Ledge.board
             }
-            content().padding(.bottom, 20)
+            content().padding(.bottom, 20).modifier(LedgeCover(tips: tips ?? TipCenter()))
         }
         .frame(width: size.width, height: size.height)
         .frame(height: crop, alignment: .bottom)
@@ -204,9 +205,13 @@ enum SelfTest {
         .frame(width: size.width + 80, height: size.height + 20, alignment: .top)
     }
 
-    private static func render<V: View>(_ view: V, to path: String) {
+    private static func render<V: View>(_ view: V, to path: String) async {
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
+        // First pass lays out and publishes frames (the pill cover reads
+        // them); the second draws with that state.
+        _ = renderer.cgImage
+        try? await Task.sleep(for: .milliseconds(150))
         guard let img = renderer.cgImage, let png = Exporter.png(img) else {
             print("FAILED: \(path)")
             return

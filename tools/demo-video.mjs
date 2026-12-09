@@ -177,8 +177,8 @@ async function key(...ks) {
 const FAKE_SPEECH = `(() => {
   class FakeSR {
     constructor() { this.results = []; window.__sr = this; }
-    start() { this.results = []; }
-    stop() { setTimeout(() => this.onend && this.onend(), 0); }
+    start() { this.results = []; setTimeout(() => this.onsoundstart && this.onsoundstart(), 0); }
+    stop() { setTimeout(() => { this.onsoundend && this.onsoundend(); this.onend && this.onend(); }, 0); }
     abort() { this.stop(); }
     say(text, final) {
       const r = Object.assign([{ transcript: text, confidence: 0.95 }], { isFinal: !!final });
@@ -190,6 +190,16 @@ const FAKE_SPEECH = `(() => {
     }
   }
   window.SpeechRecognition = window.webkitSpeechRecognition = FakeSR;
+  // Recording only: open the overlay's shadow root so the script can find Send.
+  const attach = Element.prototype.attachShadow;
+  Element.prototype.attachShadow = function (o) { return attach.call(this, { ...o, mode: 'open' }); };
+  window.__sendAt = () => {
+    for (const el of document.querySelectorAll('*')) {
+      const b = el.shadowRoot && [...el.shadowRoot.querySelectorAll('button')].find((x) => x.textContent.startsWith('Send to Claude'));
+      if (b) { const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }
+    }
+    return null;
+  };
   window.__say = (t, f) => window.__sr.say(t, f);
 })();`;
 
@@ -263,7 +273,8 @@ async function main() {
   await key('Enter');
   await js(`scene.caption('Chrome extension <small>review it, then ⌘↵ sends it to Claude</small>')`);
   await pause(0.3);
-  await glide(1064, 616, 0.9);
+  const send1 = (await inPage(`__sendAt()`)) || { x: 1064 - frame.x, y: 616 - frame.y };
+  await glide(send1.x + frame.x, send1.y + frame.y, 0.9);
   await at(7.2);
   await key('CmdEnter');
 
@@ -308,7 +319,8 @@ async function main() {
   await at(15.3);
   await key('Enter');
   await pause(0.3);
-  await glide(1064, 526, 0.8);
+  const send2 = (await js(`__sendAt()`)) || { x: 1064, y: 526 };
+  await glide(send2.x, send2.y, 0.8);
   await at(17.0);
   await key('CmdEnter');
 
@@ -334,8 +346,8 @@ async function main() {
   writeFileSync(join(work, 'frames.txt'), list.join('\n'));
   execFileSync('swift', [join(root, 'tools', 'encode-video.swift'), join(work, 'frames.txt'),
     join(media, process.env.TRACK_CURSOR ? 'track.mp4' : 'd2c-demo.mp4'), String(FPS), String(W), String(H)], { stdio: ['ignore', 'inherit', 'ignore'] });
-  // A still for the README: the finished backend sketch.
-  if (!process.env.TRACK_CURSOR) writeFileSync(join(media, 'd2c-demo-poster.jpg'), readFileSync(list[Math.round(15.1 * FPS)]));
+  // A still for the site and link previews: the Chrome half, all three marks and the full sentence.
+  if (!process.env.TRACK_CURSOR) writeFileSync(join(media, 'd2c-demo-poster.jpg'), readFileSync(list[Math.round(5.4 * FPS)]));
 }
 
 try {

@@ -32,7 +32,7 @@
   /* Gradient stops. Orange is the only full-strength hue; marker red, blue and green stay
      at 25-50% alpha; nothing near violet. Each ring builds conic-gradient(from var(--a), ...)
      on its own element, because a registered property only animates where it is used. */
-  --sweep: #D9622B00 0deg, #D9622B 50deg, #D93A3A80 95deg, #2F5BD340 170deg, #23845A55 240deg, #D9622B00 300deg;
+  --sweep: #D9622B00 0deg, #D9622B 50deg, #D93A3A80 95deg, #D93A3A00 135deg, #23845A55 175deg, #2F5BD340 235deg, #2F5BD300 300deg;
   --sweep-warm: #D9622B00 0deg, #D9622B 70deg, #D93A3A99 125deg, #D9622B 170deg, #D9622B00 250deg;
   --sweep-shine: #D9622B00 0deg, #D9622B 55deg, #D93A3A80 95deg, #D9622B 135deg, #D9622B00 190deg, #D9622B00 200deg, #D9622B80 250deg, #D9622B00 300deg;
 }
@@ -40,7 +40,7 @@
 /* Gradient layer: three thin rings that turn slowly (video frame, chosen version, download
    hover). --a is registered so it interpolates. The script adds .ap only where
    CSS.registerProperty exists; without it, and under reduced motion, every ring holds
-   still at 200deg. Only the 1-1.5px rings repaint; the halo animates opacity alone. */
+   still at 200deg. The slow rings step one degree at a time (20 and 30 repaints a second, not 60); the halo animates opacity alone. */
 @property --a { syntax: "<angle>"; initial-value: 200deg; inherits: false; }
 @keyframes turn { from { --a: 200deg; } to { --a: 560deg; } }
 @keyframes breathe { from { opacity: .1; } to { opacity: .2; } }
@@ -96,7 +96,7 @@ a:hover { text-decoration-color: currentColor; }
 .choice + .choice { margin-top: 10px; }
 .choice:hover { box-shadow: inset 0 0 0 1px var(--rule-2); }
 .choice:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 3px; }
-.choice input { position: absolute; left: 18px; top: 22px; width: 20px; height: 20px; margin: 0; appearance: none; border-radius: 50%; box-shadow: inset 0 0 0 1.5px #B9BAB6; background: var(--white); transition: box-shadow .26s var(--out); cursor: pointer; }
+.choice input { position: absolute; left: 18px; top: 22px; width: 20px; height: 20px; margin: 0; appearance: none; border-radius: 50%; box-shadow: inset 0 0 0 1.5px #8A8D93; background: var(--white); transition: box-shadow .26s var(--out); cursor: pointer; }
 .choice input:checked { box-shadow: inset 0 0 0 6px var(--swirl); }
 .choice input:focus-visible { outline: none; }
 /* B. Chosen version: a warm wash from the radio side and a 1.5px orange-weighted sweep
@@ -153,9 +153,9 @@ footer nav a:hover { color: var(--ink); text-decoration: underline; text-decorat
 /* Motion runs only with @property support (.ap) and no reduced-motion preference.
    .rest pauses a ring that has scrolled out of view. */
 @media (prefers-reduced-motion: no-preference) {
-  .ap .film::after { animation: turn 18s linear infinite; }
+  .ap .film::after { animation: turn 18s steps(360) infinite; }
   .ap .film::before { animation: breathe 9s ease-in-out infinite alternate; }
-  .ap .choice:has(input:checked)::after { animation: turn 12s linear infinite; }
+  .ap .choice:has(input:checked)::after { animation: turn 12s steps(360) infinite; }
   .ap .get::before { animation: turn 3.5s linear infinite paused; }
   .ap .get:hover::before, .ap .get:focus-visible::before { animation-play-state: running; }
   .rest::after, .rest::before, .rest .choice::after { animation-play-state: paused !important; }

@@ -128,7 +128,7 @@
     .tray button:active { background: rgba(255, 255, 255, .18); }
     .tray button[aria-pressed="true"] { background: rgba(255, 255, 255, .13); color: var(--on); }
     .tray button:focus-visible { outline: 2px solid var(--on); outline-offset: -2px; }
-    svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+    svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
     /* Markers keep the pen shape so they never read as number badges.
        The chosen one lifts out of its slot and gets a dot under it. */

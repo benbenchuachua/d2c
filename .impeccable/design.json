@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-08T23:35:42.515985+00:00",
+  "generatedAt": "2026-12-09T04:20:01.759361+00:00",
   "title": "Design System: D2C download site",
   "extensions": {
     "colorMeta": {
@@ -19,10 +19,10 @@
           "#FFDCBF"
         ]
       },
-      "swirl-wash": {
+      "choice-wash": {
         "role": "primary",
-        "displayName": "Swirl Wash",
-        "canonical": "oklch(97.3% 0.012 51)",
+        "displayName": "Choice Wash",
+        "canonical": "oklch(99.3% 0.004 56)",
         "tonalRamp": [
           "#0D0B0A",
           "#282422",
@@ -79,10 +79,40 @@
           "#ECEEF3"
         ]
       },
+      "radio-ring": {
+        "role": "neutral",
+        "displayName": "Radio Ring",
+        "canonical": "oklch(64.3% 0.010 264)",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#232529",
+          "#3F4248",
+          "#5D6169",
+          "#7E828B",
+          "#A1A5AE",
+          "#C6C9D0",
+          "#ECEEF3"
+        ]
+      },
       "rule": {
         "role": "neutral",
         "displayName": "Rule",
         "canonical": "oklch(92.4% 0.004 106)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252524",
+          "#424240",
+          "#61615F",
+          "#828280",
+          "#A5A5A2",
+          "#C9C9C7",
+          "#EEEEED"
+        ]
+      },
+      "rule-2": {
+        "role": "neutral",
+        "displayName": "Rule 2",
+        "canonical": "oklch(85.3% 0.005 107)",
         "tonalRamp": [
           "#0B0B0B",
           "#252524",
@@ -179,6 +209,10 @@
         "displayName": "Headline",
         "purpose": "Text page titles such as the privacy policy; prose section heads step down to 21px."
       },
+      "picker-title": {
+        "displayName": "Picker Title",
+        "purpose": "\"Choose your version\", the right column's title; 20px on phones."
+      },
       "title": {
         "displayName": "Title",
         "purpose": "Version names in the picker; the header wordmark at 700."
@@ -193,11 +227,11 @@
       },
       "label": {
         "displayName": "Label",
-        "purpose": "Block headings (Choose your version, Install); header nav at 400."
+        "purpose": "The Install heading; header nav at 400. The download button label is 16px/600."
       },
       "small": {
         "displayName": "Small",
-        "purpose": "Row meta, install steps, facts row, in ink-2."
+        "purpose": "Row meta, install steps, facts row, in ink-2 (facts 14px on phones)."
       },
       "caption": {
         "displayName": "Caption",
@@ -212,7 +246,7 @@
       {
         "name": "hairline-frame",
         "value": "0 0 0 1px #E6E6E3",
-        "purpose": "The video frame."
+        "purpose": "The video frame, under its turning ring."
       },
       {
         "name": "row-ring",
@@ -220,9 +254,14 @@
         "purpose": "Unselected version rows and keycaps; #CFCFCB on row hover."
       },
       {
-        "name": "selected-ring",
-        "value": "inset 0 0 0 1.5px #D9622B",
-        "purpose": "The chosen version row."
+        "name": "selected-base-ring",
+        "value": "inset 0 0 0 1.5px rgba(217, 98, 43, .42)",
+        "purpose": "The chosen version row, under the turning choice ring."
+      },
+      {
+        "name": "radio-empty",
+        "value": "inset 0 0 0 1.5px #8A8D93",
+        "purpose": "The unselected radio outline, 3:1 on white."
       },
       {
         "name": "radio-checked",
@@ -233,28 +272,63 @@
         "name": "marker-shade",
         "value": "inset 0 -1.5px 0 rgba(0, 0, 0, .2)",
         "purpose": "Numbered marker badges only."
+      },
+      {
+        "name": "video-halo",
+        "value": "conic-gradient(from 200deg, var(--sweep)); filter: blur(28px); inset: 6% 3% -3%; transform: translateY(14px); opacity .10 to .20",
+        "purpose": "The one soft light: a static conic of the ring colours under the video (blur 18px, 8px down on phones)."
       }
     ],
     "motion": [
       {
         "name": "ease-out",
         "value": "cubic-bezier(.16, 1, .3, 1)",
-        "purpose": "Shared easing for row selection, button press and the steps settle."
+        "purpose": "Shared easing for row selection, button press, ring fades and the steps settle."
       },
       {
         "name": "row-select",
         "value": "0.26s",
-        "purpose": "Ring and fill change when a version is chosen."
+        "purpose": "Ring, wash, chip and radio change when a version is chosen."
       },
       {
         "name": "link-and-button",
         "value": "0.2s",
-        "purpose": "Underline colour, button fill, press scale to 0.99."
+        "purpose": "Underline colour, nav colour, button fill, press scale to 0.99."
       },
       {
         "name": "steps-settle",
         "value": "0.32s, from opacity 0, translateY(4px), blur(2px)",
-        "purpose": "Newly shown install steps. Off under prefers-reduced-motion, with all transitions."
+        "purpose": "Newly shown install steps. Off under prefers-reduced-motion."
+      },
+      {
+        "name": "ring-angle",
+        "value": "@property --a { syntax: \"<angle>\"; initial-value: 200deg; inherits: false } ; @keyframes turn { from { --a: 200deg } to { --a: 560deg } }",
+        "purpose": "The one registered angle every ring turns."
+      },
+      {
+        "name": "frame-ring",
+        "value": "turn 18s steps(360) infinite",
+        "purpose": "Video frame ring, 1px, --sweep (orange 50deg, red 50% 95deg, clear 135deg, green 33% 175deg, blue 25% 235deg, clear 300deg)."
+      },
+      {
+        "name": "halo-breathe",
+        "value": "opacity .1 to .2, 9s ease-in-out infinite alternate",
+        "purpose": "Video halo; opacity only. Holds at .14 when motion is off."
+      },
+      {
+        "name": "choice-ring",
+        "value": "turn 12s steps(360) infinite",
+        "purpose": "Chosen row ring, 1.5px, --sweep-warm (orange 70deg, red 60% 125deg, orange 170deg, clear 250deg)."
+      },
+      {
+        "name": "shine-ring",
+        "value": "turn 3.5s linear infinite, paused at rest; opacity 0.3s",
+        "purpose": "Download button ring, 1.5px, --sweep-shine; shown and running only on hover or focus-visible."
+      },
+      {
+        "name": "ring-gate",
+        "value": ".ap (CSS.registerProperty) + prefers-reduced-motion: no-preference; .rest pauses off-screen",
+        "purpose": "Without @property or with reduced motion every ring holds at 200deg; an IntersectionObserver pauses the frame and picker rings off-screen."
       }
     ],
     "breakpoints": [
@@ -273,17 +347,25 @@
       "name": "Download Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "The single solid ink action; names the chosen version and its size.",
+      "description": "The single solid ink action; names the chosen version and its size. An orange shine ring turns around its edge on hover or focus.",
       "html": "<a class=\"ds-get\" href=\"#\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 4v11M7 10.5l5 5 5-5M5 20h14\"/></svg><span>Download Chrome extension</span><span class=\"ds-get-size\">31 KB</span></a>",
-      "css": ":host{--white:#FFFFFF;--ink:#16181B;--ink-2:#4B4F57;--ink-3:#6A6E76;--rule:#E6E6E3;--wash:#F6F6F4;--swirl:#D9622B;--swirl-wash:#FDF4EF;--red:#D93A3A;--blue:#2F5BD3;--green:#23845A;--out:cubic-bezier(.16,1,.3,1);--sans:\"Schibsted Grotesk\",-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;} .ds-get{display:flex;align-items:center;justify-content:center;gap:10px;width:392px;max-width:100%;height:52px;border-radius:10px;background:var(--ink);color:var(--white);font:600 16px/1 var(--sans);text-decoration:none;transition:background-color .2s,transform .2s var(--out);} .ds-get:hover{background:#000;} .ds-get:active{transform:scale(.99);} .ds-get:focus-visible{outline:2px solid var(--ink);outline-offset:3px;} .ds-get svg{width:18px;height:18px;} .ds-get-size{font-weight:400;color:#A9ACB2;}"
+      "css": ":host{--white:#FFFFFF;--ink:#16181B;--ink-2:#4B4F57;--ink-3:#6A6E76;--rule:#E6E6E3;--rule-2:#CFCFCB;--wash:#F6F6F4;--swirl:#D9622B;--red:#D93A3A;--blue:#2F5BD3;--green:#23845A;--out:cubic-bezier(.16,1,.3,1);--sans:\"Schibsted Grotesk\",-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;--sweep:#D9622B00 0deg,#D9622B 50deg,#D93A3A80 95deg,#D93A3A00 135deg,#23845A55 175deg,#2F5BD340 235deg,#2F5BD300 300deg;--sweep-warm:#D9622B00 0deg,#D9622B 70deg,#D93A3A99 125deg,#D9622B 170deg,#D9622B00 250deg;--sweep-shine:#D9622B00 0deg,#D9622B 55deg,#D93A3A80 95deg,#D9622B 135deg,#D9622B00 190deg,#D9622B00 200deg,#D9622B80 250deg,#D9622B00 300deg;} @property --a{syntax:\"<angle>\";initial-value:200deg;inherits:false;} @keyframes ds-turn{from{--a:200deg;}to{--a:560deg;}} .ds-get{position:relative;display:flex;align-items:center;justify-content:center;gap:10px;width:392px;max-width:100%;height:54px;border-radius:10px;background:var(--ink);color:var(--white);font:600 16px/1 var(--sans);text-decoration:none;transition:background-color .2s,transform .2s var(--out);} .ds-get::before{content:\"\";position:absolute;inset:0;padding:1.5px;border-radius:inherit;pointer-events:none;--a:200deg;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);background:conic-gradient(from var(--a),var(--sweep-shine));opacity:0;transition:opacity .3s var(--out);animation:ds-turn 3.5s linear infinite paused;} .ds-get:hover{background:#000;} .ds-get:hover::before,.ds-get:focus-visible::before{opacity:1;animation-play-state:running;} .ds-get:active{transform:scale(.99);} .ds-get:focus-visible{outline:2px solid var(--ink);outline-offset:3px;} .ds-get svg{width:18px;height:18px;transition:transform .26s var(--out);} .ds-get:hover svg{transform:translateY(1.5px);} .ds-get-size{font-weight:400;color:#A9ACB2;} @media (prefers-reduced-motion:reduce){.ds-get::before{animation:none;}.ds-get,.ds-get svg{transition:none;}}"
     },
     {
       "name": "Version Row",
       "kind": "custom",
       "refersTo": "version-row",
-      "description": "Selectable radio row for one version; selected gets the swirl wash and ring.",
-      "html": "<div class=\"ds-rows\"><label class=\"ds-choice\"><input type=\"radio\" name=\"ds-v\" checked><span class=\"ds-name\">Chrome extension</span><span class=\"ds-meta\">Chrome, Edge, Arc and Brave · sends to claude.ai</span><span class=\"ds-has\"><span>Draw on any page</span><span>Blank board</span><span>Voice</span></span></label><label class=\"ds-choice\"><input type=\"radio\" name=\"ds-v\"><span class=\"ds-name\">Mac notch app</span><span class=\"ds-meta\">macOS 14 or later · sends to the Claude app</span><span class=\"ds-has\"><span>Draw on your whole screen</span><span>Lives in the notch</span></span></label></div>",
-      "css": ":host{--white:#FFFFFF;--ink:#16181B;--ink-2:#4B4F57;--ink-3:#6A6E76;--rule:#E6E6E3;--wash:#F6F6F4;--swirl:#D9622B;--swirl-wash:#FDF4EF;--red:#D93A3A;--blue:#2F5BD3;--green:#23845A;--out:cubic-bezier(.16,1,.3,1);--sans:\"Schibsted Grotesk\",-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;} .ds-rows{width:392px;max-width:100%;font-family:var(--sans);color:var(--ink);} .ds-choice{position:relative;display:block;padding:18px 18px 18px 52px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--rule);background:var(--white);cursor:pointer;transition:box-shadow .26s var(--out),background-color .26s var(--out);} .ds-choice+.ds-choice{margin-top:10px;} .ds-choice:hover{box-shadow:inset 0 0 0 1px #CFCFCB;} .ds-choice input{position:absolute;left:18px;top:21px;width:20px;height:20px;margin:0;appearance:none;border-radius:50%;box-shadow:inset 0 0 0 1.5px #B9BAB6;background:var(--white);transition:box-shadow .26s var(--out);cursor:pointer;} .ds-choice input:checked{box-shadow:inset 0 0 0 6px var(--swirl);} .ds-choice input:focus-visible{outline:2px solid var(--ink);outline-offset:3px;} .ds-choice:has(input:checked){background:var(--swirl-wash);box-shadow:inset 0 0 0 1.5px var(--swirl);} .ds-name{display:block;font-size:19px;font-weight:650;letter-spacing:-.015em;line-height:1.3;} .ds-meta{display:block;margin-top:2px;font-size:14.5px;line-height:1.5;color:var(--ink-2);} .ds-has{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;} .ds-has span{padding:3px 8px;border-radius:6px;background:var(--wash);font-size:13px;color:var(--ink-2);} .ds-choice:has(input:checked) .ds-has span{background:rgba(255,255,255,.8);}"
+      "description": "Selectable radio row under the 22px picker title; the chosen row gets a warm wash, an orange base ring and a turning choice ring; keyboard focus rings the whole row.",
+      "html": "<div class=\"ds-rows\"><h2 class=\"ds-pick\">Choose your version</h2><label class=\"ds-choice\"><input type=\"radio\" name=\"ds-v\" checked><span class=\"ds-name\">Chrome extension</span><span class=\"ds-meta\">Chrome, Edge, Arc and Brave · sends to claude.ai</span><span class=\"ds-has\"><span>Draw on any page</span><span>Blank board</span><span>Voice</span></span></label><label class=\"ds-choice\"><input type=\"radio\" name=\"ds-v\"><span class=\"ds-name\">Mac notch app</span><span class=\"ds-meta\">macOS 14 or later · sends to the Claude app</span><span class=\"ds-has\"><span>Draw on your whole screen</span><span>Lives in the notch</span></span></label></div>",
+      "css": ":host{--white:#FFFFFF;--ink:#16181B;--ink-2:#4B4F57;--ink-3:#6A6E76;--rule:#E6E6E3;--rule-2:#CFCFCB;--wash:#F6F6F4;--swirl:#D9622B;--red:#D93A3A;--blue:#2F5BD3;--green:#23845A;--out:cubic-bezier(.16,1,.3,1);--sans:\"Schibsted Grotesk\",-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;--sweep:#D9622B00 0deg,#D9622B 50deg,#D93A3A80 95deg,#D93A3A00 135deg,#23845A55 175deg,#2F5BD340 235deg,#2F5BD300 300deg;--sweep-warm:#D9622B00 0deg,#D9622B 70deg,#D93A3A99 125deg,#D9622B 170deg,#D9622B00 250deg;--sweep-shine:#D9622B00 0deg,#D9622B 55deg,#D93A3A80 95deg,#D9622B 135deg,#D9622B00 190deg,#D9622B00 200deg,#D9622B80 250deg,#D9622B00 300deg;} @property --a{syntax:\"<angle>\";initial-value:200deg;inherits:false;} @keyframes ds-turn{from{--a:200deg;}to{--a:560deg;}} .ds-rows{width:392px;max-width:100%;font-family:var(--sans);color:var(--ink);} .ds-pick{margin:0 0 16px;font-size:22px;font-weight:650;line-height:1.2;letter-spacing:-.02em;} .ds-choice{position:relative;isolation:isolate;display:block;padding:18px 18px 18px 52px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--rule);cursor:pointer;transition:box-shadow .26s var(--out);} .ds-choice+.ds-choice{margin-top:10px;} .ds-choice:hover{box-shadow:inset 0 0 0 1px var(--rule-2);} .ds-choice:has(input:focus-visible){outline:2px solid var(--ink);outline-offset:3px;} .ds-choice::before{content:\"\";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:radial-gradient(120% 140% at 0% 50%,#D9622B14,transparent 62%),#FFFCFA;opacity:0;transition:opacity .26s var(--out);pointer-events:none;} .ds-choice::after{content:\"\";position:absolute;inset:0;padding:1.5px;border-radius:inherit;pointer-events:none;--a:200deg;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);background:conic-gradient(from var(--a),var(--sweep-warm));opacity:0;transition:opacity .26s var(--out);} .ds-choice:has(input:checked){box-shadow:inset 0 0 0 1.5px rgba(217,98,43,.42);} .ds-choice:has(input:checked)::before,.ds-choice:has(input:checked)::after{opacity:1;} .ds-choice input{position:absolute;left:18px;top:22px;width:20px;height:20px;margin:0;appearance:none;border-radius:50%;box-shadow:inset 0 0 0 1.5px #8A8D93;background:var(--white);transition:box-shadow .26s var(--out);cursor:pointer;} .ds-choice input:checked{box-shadow:inset 0 0 0 6px var(--swirl);} .ds-choice input:focus-visible{outline:none;} .ds-name{display:block;font-size:19px;font-weight:650;letter-spacing:-.015em;line-height:1.3;} .ds-meta{display:block;margin-top:3px;font-size:14.5px;line-height:1.5;color:var(--ink-2);} .ds-has{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;} .ds-has span{padding:3px 8px;border-radius:6px;background:var(--wash);font-size:13px;color:var(--ink-2);transition:background-color .26s var(--out),box-shadow .26s var(--out);} .ds-choice:has(input:checked) .ds-has span{background:rgba(255,255,255,.85);box-shadow:inset 0 0 0 1px rgba(217,98,43,.16);} @media (prefers-reduced-motion:no-preference){.ds-choice:has(input:checked)::after{animation:ds-turn 12s steps(360) infinite;}}"
+    },
+    {
+      "name": "Video Frame Ring",
+      "kind": "custom",
+      "refersTo": "swirl",
+      "description": "The demo video's hairline frame with a 1px conic ring turning every 18s in 1deg steps and a breathing halo of the same hues under it.",
+      "html": "<figure class=\"ds-film\"><div class=\"ds-video\"></div></figure>",
+      "css": ":host{--white:#FFFFFF;--ink:#16181B;--ink-2:#4B4F57;--ink-3:#6A6E76;--rule:#E6E6E3;--rule-2:#CFCFCB;--wash:#F6F6F4;--swirl:#D9622B;--red:#D93A3A;--blue:#2F5BD3;--green:#23845A;--out:cubic-bezier(.16,1,.3,1);--sans:\"Schibsted Grotesk\",-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;--sweep:#D9622B00 0deg,#D9622B 50deg,#D93A3A80 95deg,#D93A3A00 135deg,#23845A55 175deg,#2F5BD340 235deg,#2F5BD300 300deg;--sweep-warm:#D9622B00 0deg,#D9622B 70deg,#D93A3A99 125deg,#D9622B 170deg,#D9622B00 250deg;--sweep-shine:#D9622B00 0deg,#D9622B 55deg,#D93A3A80 95deg,#D9622B 135deg,#D9622B00 190deg,#D9622B00 200deg,#D9622B80 250deg,#D9622B00 300deg;} @property --a{syntax:\"<angle>\";initial-value:200deg;inherits:false;} @keyframes ds-turn{from{--a:200deg;}to{--a:560deg;}} @keyframes ds-breathe{from{opacity:.1;}to{opacity:.2;}} .ds-film{position:relative;isolation:isolate;margin:24px;width:420px;max-width:calc(100% - 48px);border-radius:10px;} .ds-video{aspect-ratio:16/10;border-radius:inherit;background:var(--wash);box-shadow:0 0 0 1px var(--rule);} .ds-film::after{content:\"\";position:absolute;inset:-1px;padding:1px;border-radius:11px;z-index:1;pointer-events:none;--a:200deg;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);background:conic-gradient(from var(--a),var(--sweep));} .ds-film::before{content:\"\";position:absolute;inset:6% 3% -3%;z-index:-1;border-radius:inherit;background:conic-gradient(from 200deg,var(--sweep));filter:blur(28px);opacity:.14;transform:translateY(14px);pointer-events:none;} @media (prefers-reduced-motion:no-preference){.ds-film::after{animation:ds-turn 18s steps(360) infinite;}.ds-film::before{animation:ds-breathe 9s ease-in-out infinite alternate;}}"
     },
     {
       "name": "Feature Chip",
@@ -291,7 +373,7 @@
       "refersTo": "chip",
       "description": "Quiet wash tag listing what a version includes.",
       "html": "<span class=\"ds-chip\">Blank board</span>",
-      "css": ":host{--white:#FFFFFF;--ink:#16181B;--ink-2:#4B4F57;--ink-3:#6A6E76;--rule:#E6E6E3;--wash:#F6F6F4;--swirl:#D9622B;--swirl-wash:#FDF4EF;--red:#D93A3A;--blue:#2F5BD3;--green:#23845A;--out:cubic-bezier(.16,1,.3,1);--sans:\"Schibsted Grotesk\",-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;} .ds-chip{display:inline-block;padding:3px 8px;border-radius:6px;background:var(--wash);color:var(--ink-2);font:400 13px/1.5 var(--sans);}"
+      "css": ":host{--white:#FFFFFF;--ink:#16181B;--ink-2:#4B4F57;--ink-3:#6A6E76;--rule:#E6E6E3;--rule-2:#CFCFCB;--wash:#F6F6F4;--swirl:#D9622B;--red:#D93A3A;--blue:#2F5BD3;--green:#23845A;--out:cubic-bezier(.16,1,.3,1);--sans:\"Schibsted Grotesk\",-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;--sweep:#D9622B00 0deg,#D9622B 50deg,#D93A3A80 95deg,#D93A3A00 135deg,#23845A55 175deg,#2F5BD340 235deg,#2F5BD300 300deg;--sweep-warm:#D9622B00 0deg,#D9622B 70deg,#D93A3A99 125deg,#D9622B 170deg,#D9622B00 250deg;--sweep-shine:#D9622B00 0deg,#D9622B 55deg,#D93A3A80 95deg,#D9622B 135deg,#D9622B00 190deg,#D9622B00 200deg,#D9622B80 250deg,#D9622B00 300deg;} @property --a{syntax:\"<angle>\";initial-value:200deg;inherits:false;} @keyframes ds-turn{from{--a:200deg;}to{--a:560deg;}} .ds-chip{display:inline-block;padding:3px 8px;border-radius:6px;background:var(--wash);color:var(--ink-2);font:400 13px/1.5 var(--sans);}"
     },
     {
       "name": "Marker Badge Sentence",
@@ -299,15 +381,15 @@
       "refersTo": "marker-badge-red",
       "description": "Numbered marker badges inline in the quoted sentence; the only use of red, blue and green.",
       "html": "<p class=\"ds-said\">“Why does the job queue <span class=\"ds-mark ds-r\">1</span> back up when Postgres <span class=\"ds-mark ds-b\">2</span> is slow? What are the workers <span class=\"ds-mark ds-g\">3</span> doing?” <span class=\"ds-who\">What Claude got in the video.</span></p>",
-      "css": ":host{--white:#FFFFFF;--ink:#16181B;--ink-2:#4B4F57;--ink-3:#6A6E76;--rule:#E6E6E3;--wash:#F6F6F4;--swirl:#D9622B;--swirl-wash:#FDF4EF;--red:#D93A3A;--blue:#2F5BD3;--green:#23845A;--out:cubic-bezier(.16,1,.3,1);--sans:\"Schibsted Grotesk\",-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;} .ds-said{margin:0;max-width:60ch;font:400 16px/1.5 var(--sans);color:var(--ink);} .ds-who{color:var(--ink-3);} .ds-mark{display:inline-grid;place-items:center;width:19px;height:19px;margin:0 2px;border-radius:50%;color:#fff;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;vertical-align:1px;box-shadow:inset 0 -1.5px 0 rgba(0,0,0,.2);} .ds-r{background:var(--red);} .ds-b{background:var(--blue);} .ds-g{background:var(--green);}"
+      "css": ":host{--white:#FFFFFF;--ink:#16181B;--ink-2:#4B4F57;--ink-3:#6A6E76;--rule:#E6E6E3;--rule-2:#CFCFCB;--wash:#F6F6F4;--swirl:#D9622B;--red:#D93A3A;--blue:#2F5BD3;--green:#23845A;--out:cubic-bezier(.16,1,.3,1);--sans:\"Schibsted Grotesk\",-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;--sweep:#D9622B00 0deg,#D9622B 50deg,#D93A3A80 95deg,#D93A3A00 135deg,#23845A55 175deg,#2F5BD340 235deg,#2F5BD300 300deg;--sweep-warm:#D9622B00 0deg,#D9622B 70deg,#D93A3A99 125deg,#D9622B 170deg,#D9622B00 250deg;--sweep-shine:#D9622B00 0deg,#D9622B 55deg,#D93A3A80 95deg,#D9622B 135deg,#D9622B00 190deg,#D9622B00 200deg,#D9622B80 250deg,#D9622B00 300deg;} @property --a{syntax:\"<angle>\";initial-value:200deg;inherits:false;} @keyframes ds-turn{from{--a:200deg;}to{--a:560deg;}} .ds-said{margin:0;max-width:60ch;font:400 16px/1.5 var(--sans);color:var(--ink);} .ds-who{color:var(--ink-3);} .ds-mark{display:inline-grid;place-items:center;width:19px;height:19px;margin:0 2px;border-radius:50%;color:#fff;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;vertical-align:1px;box-shadow:inset 0 -1.5px 0 rgba(0,0,0,.2);} .ds-r{background:var(--red);} .ds-b{background:var(--blue);} .ds-g{background:var(--green);}"
     },
     {
       "name": "Install Steps",
       "kind": "custom",
       "refersTo": "keycap",
-      "description": "Numbered install list under the button with keycaps and inline code; swaps in place with a short settle.",
+      "description": "Install list under the button, step numbers in 18px wash squares, with keycaps and inline code; swaps in place with a short settle.",
       "html": "<div class=\"ds-steps\"><h3>Install</h3><ol><li>Open <code>chrome://extensions</code> and turn on <b>Developer mode</b>.</li><li>Click <b>Load unpacked</b> and choose the unzipped folder.</li><li>Press <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>D</kbd>.</li></ol></div>",
-      "css": ":host{--white:#FFFFFF;--ink:#16181B;--ink-2:#4B4F57;--ink-3:#6A6E76;--rule:#E6E6E3;--wash:#F6F6F4;--swirl:#D9622B;--swirl-wash:#FDF4EF;--red:#D93A3A;--blue:#2F5BD3;--green:#23845A;--out:cubic-bezier(.16,1,.3,1);--sans:\"Schibsted Grotesk\",-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;} .ds-steps{width:392px;max-width:100%;padding-top:20px;border-top:1px solid var(--rule);font-family:var(--sans);animation:ds-settle .32s var(--out);} .ds-steps h3{margin:0 0 10px;font-size:15px;font-weight:600;color:var(--ink);} .ds-steps ol{margin:0;padding:0;list-style:none;counter-reset:s;display:grid;gap:8px;font-size:14.5px;line-height:1.5;color:var(--ink-2);} .ds-steps li{counter-increment:s;position:relative;padding-left:22px;} .ds-steps li::before{content:counter(s);position:absolute;left:0;color:var(--ink-3);font-variant-numeric:tabular-nums;} .ds-steps b{color:var(--ink);font-weight:600;} .ds-steps kbd{font:600 12.5px/1 var(--sans);padding:2px 5px;border-radius:4px;background:var(--wash);box-shadow:inset 0 0 0 1px var(--rule);color:var(--ink);} .ds-steps code{font:13px ui-monospace,Menlo,monospace;padding:1px 4px;border-radius:4px;background:var(--wash);color:var(--ink);} @keyframes ds-settle{from{opacity:0;transform:translateY(4px);filter:blur(2px);}} @media (prefers-reduced-motion:reduce){.ds-steps{animation:none;}}"
+      "css": ":host{--white:#FFFFFF;--ink:#16181B;--ink-2:#4B4F57;--ink-3:#6A6E76;--rule:#E6E6E3;--rule-2:#CFCFCB;--wash:#F6F6F4;--swirl:#D9622B;--red:#D93A3A;--blue:#2F5BD3;--green:#23845A;--out:cubic-bezier(.16,1,.3,1);--sans:\"Schibsted Grotesk\",-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;--sweep:#D9622B00 0deg,#D9622B 50deg,#D93A3A80 95deg,#D93A3A00 135deg,#23845A55 175deg,#2F5BD340 235deg,#2F5BD300 300deg;--sweep-warm:#D9622B00 0deg,#D9622B 70deg,#D93A3A99 125deg,#D9622B 170deg,#D9622B00 250deg;--sweep-shine:#D9622B00 0deg,#D9622B 55deg,#D93A3A80 95deg,#D9622B 135deg,#D9622B00 190deg,#D9622B00 200deg,#D9622B80 250deg,#D9622B00 300deg;} @property --a{syntax:\"<angle>\";initial-value:200deg;inherits:false;} @keyframes ds-turn{from{--a:200deg;}to{--a:560deg;}} .ds-steps{width:392px;max-width:100%;padding-top:22px;border-top:1px solid var(--rule);font-family:var(--sans);animation:ds-settle .32s var(--out);} .ds-steps h3{margin:0 0 12px;font-size:15px;font-weight:600;color:var(--ink);} .ds-steps ol{margin:0;padding:0;list-style:none;counter-reset:s;display:grid;gap:10px;font-size:14.5px;line-height:1.5;color:var(--ink-2);} .ds-steps li{counter-increment:s;position:relative;padding-left:26px;} .ds-steps li::before{content:counter(s);position:absolute;left:0;top:1px;display:grid;place-items:center;width:18px;height:18px;border-radius:4px;background:var(--wash);color:var(--ink-2);font-size:12.5px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums;} .ds-steps b{color:var(--ink);font-weight:600;} .ds-steps kbd{font:600 12.5px/1 var(--sans);padding:2px 5px;border-radius:4px;background:var(--wash);box-shadow:inset 0 0 0 1px var(--rule),inset 0 -1px 0 var(--rule);color:var(--ink);} .ds-steps code{font:13px ui-monospace,Menlo,monospace;padding:1px 4px;border-radius:4px;background:var(--wash);color:var(--ink);} @keyframes ds-settle{from{opacity:0;transform:translateY(4px);filter:blur(2px);}} @media (prefers-reduced-motion:reduce){.ds-steps{animation:none;}}"
     },
     {
       "name": "Header Navigation",
@@ -315,39 +397,53 @@
       "refersTo": "nav-link",
       "description": "Wordmark with swirl logo left, quiet ink-2 text links right.",
       "html": "<header class=\"ds-top\"><a class=\"ds-brand\" href=\"#\"><svg viewBox=\"0 0 100 100\" fill=\"none\" aria-hidden=\"true\"><path d=\"M66.69 5.48 L64.78 5.42 L62.89 5.44 L61.00 5.51 L59.13 5.65 L57.27 5.86 L55.42 6.13 L53.60 6.46 L51.80 6.86 L50.02 7.31 L48.26 7.83 L46.53 8.40 L44.83 9.03 L43.16 9.72 L41.53 10.46 L39.92 11.25 L38.36 12.09 L36.83 12.99 L35.34 13.93 L33.89 14.92 L32.48 15.96 L31.11 17.04 L29.79 18.16 L28.52 19.32 L27.29 20.52 L26.11 21.76 L24.98 23.03 L23.89 24.34 L22.86 25.67 L21.88 27.04 L20.96 28.43 L20.08 29.85 L19.26 31.29 L18.50 32.75 L17.79 34.23 L17.13 35.72 L16.53 37.24 L15.99 38.76 L15.50 40.30 L15.06 41.84 L14.69 43.40 L14.36 44.96 L14.10 46.52 L13.89 48.08 L13.73 49.64 L13.63 51.20 L13.59 52.76 L13.60 54.31 L13.66 55.85 L13.78 57.38 L13.94 58.90 L14.16 60.40 L14.44 61.89 L14.76 63.36 L15.13 64.82 L15.55 66.25 L16.02 67.66 L16.53 69.05 L17.09 70.42 L17.70 71.75 L18.35 73.06 L19.04 74.34 L19.77 75.59 L20.54 76.81 L21.35 77.99 L22.19 79.14 L23.08 80.26 L23.99 81.34 L24.94 82.38 L25.92 83.38 L26.93 84.35 L27.97 85.27 L29.04 86.16 L30.13 87.00 L31.24 87.80 L32.38 88.56 L33.54 89.27 L34.71 89.94 L35.91 90.56 L37.11 91.15 L38.34 91.68 L39.57 92.17 L40.82 92.62 L42.07 93.02 L43.34 93.37 L44.61 93.68 L45.88 93.94 L47.15 94.16 L48.43 94.33 L49.71 94.46 L50.98 94.54 L52.25 94.58 L53.52 94.57 L54.78 94.52 L56.03 94.42 L57.27 94.28 L58.50 94.10 L59.71 93.88 L60.92 93.62 L62.10 93.32 L63.28 92.97 L64.43 92.59 L65.56 92.17 L66.68 91.71 L67.77 91.22 L68.84 90.69 L69.88 90.12 L70.90 89.53 L71.90 88.90 L72.87 88.24 L73.81 87.55 L74.72 86.82 L75.60 86.08 L76.45 85.30 L77.27 84.50 L78.06 83.67 L78.81 82.83 L79.54 81.96 L80.22 81.06 L80.88 80.15 L81.49 79.23 L82.08 78.28 L82.62 77.32 L83.14 76.34 L83.61 75.36 L84.05 74.36 L84.45 73.35 L84.81 72.33 L85.14 71.31 L85.43 70.27 L85.68 69.24 L85.89 68.20 L86.07 67.16 L86.21 66.11 L86.32 65.07 L86.38 64.03 L86.41 62.99 L86.41 61.96 L86.36 60.93 L86.29 59.91 L86.17 58.90 L86.03 57.89 L85.85 56.90 L85.63 55.91 L85.38 54.94 L85.10 53.99 L84.79 53.05 L84.45 52.12 L84.07 51.21 L83.67 50.32 L83.24 49.44 L82.78 48.59 L82.29 47.76 L81.77 46.94 L81.23 46.15 L80.67 45.38 L80.08 44.64 L79.47 43.92 L78.84 43.22 L78.18 42.56 L77.51 41.91 L76.81 41.29 L76.10 40.71 L75.38 40.14 L74.63 39.61 L73.87 39.10 L73.10 38.63 L72.32 38.18 L71.52 37.76 L70.71 37.38 L69.90 37.02 L69.07 36.69 L68.24 36.39 L67.40 36.13 L66.56 35.89 L65.71 35.69 L64.87 35.51 L64.01 35.37 L63.16 35.25 L62.31 35.17 L61.46 35.11 L60.61 35.09 L59.77 35.09 L58.93 35.13 L58.09 35.19 L57.27 35.28 L56.45 35.40 L55.63 35.55 L54.83 35.73 L54.04 35.93 L53.26 36.16 L52.49 36.41 L51.73 36.69 L50.99 37.00 L50.26 37.33 L49.55 37.68 L48.85 38.06 L48.17 38.46 L47.50 38.88 L46.86 39.32 L46.23 39.78 L45.62 40.26 L45.03 40.76 L44.47 41.28 L43.92 41.81 L43.39 42.36 L42.89 42.93 L42.41 43.51 L41.95 44.10 L41.51 44.71 L41.10 45.33 L40.71 45.96 L40.35 46.60 L40.00 47.25 L39.69 47.91 L39.40 48.58 L39.13 49.25 L38.89 49.93 L38.67 50.62 L38.48 51.30 L38.31 51.99 L38.16 52.69 L38.05 53.38 L37.95 54.08 L37.88 54.78 L37.84 55.47 L37.82 56.16 L37.82 56.85 L37.85 57.54 L37.90 58.22 L37.98 58.90 L38.08 59.57 L38.20 60.23 L38.34 60.88 L38.51 61.53 L38.69 62.17 L38.90 62.80 L39.13 63.42 L39.38 64.02 L39.65 64.62 L39.94 65.20\" stroke=\"#D9622B\" stroke-width=\"10.85\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>D2C</a><nav><a href=\"#\">Privacy</a><a href=\"#\">GitHub</a></nav></header>",
-      "css": ":host{--white:#FFFFFF;--ink:#16181B;--ink-2:#4B4F57;--ink-3:#6A6E76;--rule:#E6E6E3;--wash:#F6F6F4;--swirl:#D9622B;--swirl-wash:#FDF4EF;--red:#D93A3A;--blue:#2F5BD3;--green:#23845A;--out:cubic-bezier(.16,1,.3,1);--sans:\"Schibsted Grotesk\",-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;} .ds-top{display:flex;align-items:center;justify-content:space-between;height:72px;font-family:var(--sans);color:var(--ink);} .ds-brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:19px;letter-spacing:-.01em;text-decoration:none;color:inherit;} .ds-brand svg{width:26px;height:26px;} .ds-top nav{display:flex;gap:24px;font-size:15px;color:var(--ink-2);} .ds-top nav a{color:inherit;text-decoration:none;transition:color .2s;} .ds-top nav a:hover{color:var(--ink);} .ds-top a:focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:4px;}"
+      "css": ":host{--white:#FFFFFF;--ink:#16181B;--ink-2:#4B4F57;--ink-3:#6A6E76;--rule:#E6E6E3;--rule-2:#CFCFCB;--wash:#F6F6F4;--swirl:#D9622B;--red:#D93A3A;--blue:#2F5BD3;--green:#23845A;--out:cubic-bezier(.16,1,.3,1);--sans:\"Schibsted Grotesk\",-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;--sweep:#D9622B00 0deg,#D9622B 50deg,#D93A3A80 95deg,#D93A3A00 135deg,#23845A55 175deg,#2F5BD340 235deg,#2F5BD300 300deg;--sweep-warm:#D9622B00 0deg,#D9622B 70deg,#D93A3A99 125deg,#D9622B 170deg,#D9622B00 250deg;--sweep-shine:#D9622B00 0deg,#D9622B 55deg,#D93A3A80 95deg,#D9622B 135deg,#D9622B00 190deg,#D9622B00 200deg,#D9622B80 250deg,#D9622B00 300deg;} @property --a{syntax:\"<angle>\";initial-value:200deg;inherits:false;} @keyframes ds-turn{from{--a:200deg;}to{--a:560deg;}} .ds-top{display:flex;align-items:center;justify-content:space-between;height:72px;font-family:var(--sans);color:var(--ink);} .ds-brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:19px;letter-spacing:-.01em;text-decoration:none;color:inherit;} .ds-brand svg{width:26px;height:26px;} .ds-top nav{display:flex;gap:24px;font-size:15px;color:var(--ink-2);} .ds-top nav a{color:inherit;text-decoration:none;transition:color .2s;} .ds-top nav a:hover{color:var(--ink);} .ds-top a:focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:4px;}"
+    },
+    {
+      "name": "Facts Row",
+      "kind": "custom",
+      "refersTo": "chip",
+      "description": "Four short claims under the quote, separated by small grey dots (dots dropped on phones).",
+      "html": "<ul class=\"ds-facts\"><li>Free</li><li>Open source, MIT</li><li>No account, no tracking</li><li>Never sends without you</li></ul>",
+      "css": ":host{--white:#FFFFFF;--ink:#16181B;--ink-2:#4B4F57;--ink-3:#6A6E76;--rule:#E6E6E3;--rule-2:#CFCFCB;--wash:#F6F6F4;--swirl:#D9622B;--red:#D93A3A;--blue:#2F5BD3;--green:#23845A;--out:cubic-bezier(.16,1,.3,1);--sans:\"Schibsted Grotesk\",-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;--sweep:#D9622B00 0deg,#D9622B 50deg,#D93A3A80 95deg,#D93A3A00 135deg,#23845A55 175deg,#2F5BD340 235deg,#2F5BD300 300deg;--sweep-warm:#D9622B00 0deg,#D9622B 70deg,#D93A3A99 125deg,#D9622B 170deg,#D9622B00 250deg;--sweep-shine:#D9622B00 0deg,#D9622B 55deg,#D93A3A80 95deg,#D9622B 135deg,#D9622B00 190deg,#D9622B00 200deg,#D9622B80 250deg,#D9622B00 300deg;} @property --a{syntax:\"<angle>\";initial-value:200deg;inherits:false;} @keyframes ds-turn{from{--a:200deg;}to{--a:560deg;}} .ds-facts{display:flex;flex-wrap:wrap;gap:6px 0;margin:0;padding:18px 0 0;border-top:1px solid var(--rule);list-style:none;font:400 14.5px/1.5 var(--sans);color:var(--ink-2);} .ds-facts li+li::before{content:\"\";display:inline-block;width:3px;height:3px;margin:0 12px;border-radius:50%;background:#B9BAB6;vertical-align:middle;}"
     }
   ],
   "narrative": {
     "northStar": "The Edition Picker on White",
-    "overview": "The site is a store page's edition picker with everything else taken away. White ground, near-black ink, hairline grey edges, one grotesk family. The demo video does the persuading on the left; the right column turns \"which one do I want?\" into one choice and one button. Nothing scrolls past the fold to sell harder. The page ends where the decision ends.\n\nColour is held back so it can carry meaning. The swirl orange from the logo shows up in exactly two places: the logo and the version you picked. The download button is solid ink, not orange, so the selection and the action never compete. The red, blue and green marker badges appear only where they stand for numbered marks in a spoken sentence, because that numbered link is the product.\n\nDepth is almost nil. Edges are 1px rings drawn with box-shadow, the selected row gets a warm wash and a slightly heavier orange ring, and motion is a short settle when content swaps in place. The privacy page reuses the same header, footer and ink ramp in a single 680px reading column.",
+    "overview": "The site is a store page's edition picker with everything else taken away. White ground, near-black ink, hairline grey edges, one grotesk family. The demo video does the persuading on the left; the right column turns \"which one do I want?\" into one choice and one button. Nothing scrolls past the fold to sell harder. The page ends where the decision ends.\n\nColour is held back so it can carry meaning. The swirl orange from the logo has three jobs: the logo, the version you picked, and a thin layer of light. That light is three slow conic rings: one travels the video frame, one travels the chosen version row, and one shines around the download button only while you hover or focus it. Orange is the only full-strength hue in them; marker red, blue and green join at 25 to 60% alpha and red never meets blue, so the rings never blend to violet. The download button itself is solid ink, so the choice and the action never compete. The red, blue and green marker badges appear at full strength only where they stand for numbered marks in a spoken sentence, because that numbered link is the product.\n\nSurfaces stay flat. Edges are 1px rings drawn with box-shadow, the chosen row gets a warm wash and an orange ring, and the only soft light is a blurred halo of the ring colours sitting a little low under the video. Motion is slow and stepped: rings turn in 1 degree steps, pause off-screen, and hold still under reduced motion or without `@property` support. The privacy page reuses the same header, footer and ink ramp in a single 680px reading column.",
     "keyCharacteristics": [
       "White page, ink text in three strengths, hairline rules in warm grey.",
-      "One accent (swirl orange) reserved for the logo and the selected state.",
+      "One accent (swirl orange) for the logo, the selected state and the ring light.",
+      "Three slow gradient rings at most: video frame, chosen row, download hover.",
       "One solid ink action that names exactly what it downloads.",
-      "Marker colours only as numbered badges inside a sentence.",
+      "Marker colours at full strength only as numbered badges inside a sentence.",
       "Flat surfaces with 1px ring edges; no drop shadows.",
       "Choices swap content in place with no page jump."
     ],
     "rules": [
       {
-        "name": "The Two Places Rule",
-        "body": "Swirl orange appears in the logo and the selected state, and nowhere else. If a new element wants orange, it is either the current selection or it does not get orange.",
+        "name": "The Three Jobs Rule",
+        "body": "Swirl orange marks the logo, the current selection and the ring light, and nothing else. If a new element wants orange, it is either the current selection or it does not get orange.",
         "section": "colors"
       },
       {
         "name": "The Ink Action Rule",
-        "body": "The primary action is a solid ink button, never orange. It names what it does in plain words (\"Download Chrome extension\", \"Download for Mac\") and carries its size in lighter weight.",
+        "body": "The primary action is a solid ink button, never orange. It names what it does in plain words (\"Download Chrome extension\", \"Download for Mac\") and carries its size in lighter weight. Its orange shine is an edge on hover, never a fill.",
         "section": "colors"
       },
       {
         "name": "The Markers Mean Something Rule",
-        "body": "Red, blue and green appear only as numbered badges standing for marks. Never as decoration, status colours or category colours.",
+        "body": "Red, blue and green at full strength appear only as numbered badges standing for marks. Inside the ring light they are faint tints behind orange; never decoration, status colours or category colours on their own.",
+        "section": "colors"
+      },
+      {
+        "name": "The No Violet Rule",
+        "body": "In any sweep, red and blue are kept apart by a clear stop or green, so no stop ever blends to purple.",
         "section": "colors"
       },
       {
         "name": "The One Family Rule",
-        "body": "Schibsted Grotesk for everything; monospace only for strings the visitor will literally type or see. Keycaps use the sans at 600, not mono.",
+        "body": "Schibsted Grotesk for everything; monospace only for strings the visitor will literally type or see. Keycaps and step numbers use the sans at 600, not mono.",
         "section": "typography"
       },
       {
@@ -359,21 +455,29 @@
         "name": "The Hairline Rule",
         "body": "Edges are 1px rings in the rule grey, drawn with box-shadow so they never shift layout. If something needs more separation, give it a wash fill or a rule line, not a shadow.",
         "section": "elevation"
+      },
+      {
+        "name": "The Three Rings Rule",
+        "body": "The light layer is at most three thin rings plus the one halo under the video. Rings animate only their registered angle, on thin bands, in 1deg steps where slow; the halo animates opacity only. Nothing fills, floods or follows the pointer.",
+        "section": "elevation"
       }
     ],
     "dos": [
       "**Do** keep the page white (#FFFFFF) with ink (#16181B) text and #E6E6E3 hairlines.",
-      "**Do** keep swirl orange (#D9622B) to the logo and the selected state (The Two Places Rule).",
+      "**Do** keep swirl orange (#D9622B) to the logo, the selected state and the ring light (The Three Jobs Rule).",
       "**Do** make the single primary action a solid ink button that names what it downloads.",
       "**Do** show differences between versions by swapping content in place, with no page jump.",
       "**Do** use ink-2 (#4B4F57) and ink-3 (#6A6E76) for hierarchy before adding sizes or weights.",
       "**Do** draw edges as 1px box-shadow rings and keep surfaces flat.",
-      "**Do** respect reduced motion: no settle animation, no transitions, and the demo video shows its first frame with controls instead of autoplaying."
+      "**Do** build any ring as a masked pseudo-element painting `conic-gradient(from var(--a), ...)` on that element, gated by `.ap` and `prefers-reduced-motion: no-preference`, still at 200deg otherwise, and paused off-screen.",
+      "**Do** respect reduced motion: rings hold still, no settle animation, no transitions, and the demo video shows its first frame with controls instead of autoplaying."
     ],
     "donts": [
-      "**Don't** colour the download button, links or headings orange.",
-      "**Don't** use marker red, blue or green for anything except numbered mark badges.",
-      "**Don't** add drop shadows, gradients or glows to page UI.",
+      "**Don't** colour the download button fill, links or headings orange.",
+      "**Don't** use marker red, blue or green at full strength for anything except numbered mark badges.",
+      "**Don't** add drop shadows, filled gradients, background washes or glows beyond the three rings and the one video halo.",
+      "**Don't** let red meet blue in a sweep, or add any violet or blue-purple glow.",
+      "**Don't** animate a gradient across a large area; animate the angle on thin rings only, and opacity on the halo.",
       "**Don't** add a second typeface beyond Schibsted Grotesk and monospace for code.",
       "**Don't** grow the page into a scrolling marketing landing page with a hero banner, feature grid or testimonials.",
       "**Don't** use Anthropic's or Claude's logo anywhere; D2C's swirl is the only mark."

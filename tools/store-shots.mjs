@@ -126,8 +126,8 @@ async function shot(name) {
 const FAKE_SPEECH = `(() => {
   class FakeSR {
     constructor() { this.results = []; window.__sr = this; }
-    start() { this.results = []; }
-    stop() { setTimeout(() => this.onend && this.onend(), 0); }
+    start() { this.results = []; setTimeout(() => this.onsoundstart && this.onsoundstart(), 0); }
+    stop() { setTimeout(() => { this.onsoundend && this.onsoundend(); this.onend && this.onend(); }, 0); }
     abort() { this.stop(); }
     say(text, final) {
       const r = Object.assign([{ transcript: text, confidence: 0.95 }], { isFinal: !!final });

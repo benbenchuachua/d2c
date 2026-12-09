@@ -1,6 +1,6 @@
 # Chrome Web Store Listing: D2C
 
-> Last Updated: 2026-12-08
+> Last Updated: 2026-12-08 (overlay redesign; screenshots, promo tile and video re-made)
 
 Not part of the extension package. Leave this file (and the `dev/` folder) out of the ZIP you upload.
 
@@ -63,7 +63,9 @@ English
 | Marquee Promo Tile | 1400×560 | ⬜ Not created (only used if Google features it) | |
 | Promo video (YouTube URL) | any | ⬜ Upload `../docs/media/d2c-demo.mp4` to YouTube, then paste the link | |
 
-Screenshots are made by `node tools/store-shots.mjs` (real overlay, made-up "Fieldnote" page, scripted speech). The video (20 seconds, architecture diagram in Chrome, backend sketch from the Mac notch) is `node tools/demo-video.mjs`. The promo tile is `dev/promo-tile.html`.
+Screenshots are made by `node tools/store-shots.mjs` (real overlay, made-up "Fieldnote" page, scripted speech). The video (20 seconds, architecture diagram in Chrome, backend sketch from the Mac notch) is `node tools/demo-video.mjs`. The promo tile is `dev/promo-tile.html` (render it at 440x280 with headless Chrome `--screenshot`).
+
+All four screenshots, the promo tile and the video were re-made on 2026-12-08 from the redesigned overlay ("Ledge" tray, status pill with level bars). Upload these instead of the 0.1.0 set when the redesign ships.
 
 **Package to upload:** `../dist/d2c-chrome-extension-v0.1.0.zip`, built by `tools/package.sh`. It has only manifest.json, the scripts, canvas.html and icons.
 
@@ -185,6 +187,7 @@ https://benbenchuachua.github.io/d2c/
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
 | 0.1.0 | 2026-12-07 | First version: draw on a page or blank board, numbered marks, talk while drawing, review sheet, Send to Claude, Copy image, shortcut sheet. | Draft |
+| next (suggest 0.2.0) | 2026-12-08 | Overlay redesign: new tray (three groups, one Review button), markers that lift with a dot, tooltips with shortcut keys, a status pill with level bars while listening, restyled shortcut sheet, review sheet and toasts, blank board dot grid. No new permissions, no change to what is sent. manifest.json is still 0.1.0; when releasing, bump it (and the Mac Info.plist) and update the file names in `docs/index.html` to match what `tools/package.sh` builds. | Unreleased |
 
 ## Review Notes
 
