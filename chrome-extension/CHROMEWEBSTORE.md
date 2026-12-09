@@ -1,6 +1,6 @@
 # Chrome Web Store Listing: D2C
 
-> Last Updated: 2026-12-07
+> Last Updated: 2026-12-08
 
 Not part of the extension package. Leave this file (and the `dev/` folder) out of the ZIP you upload.
 
@@ -119,7 +119,7 @@ Notes for the disclosure form:
 
 **Privacy Policy URL** [REQUIRED]
 
-⏳ https://benbenchuachua.github.io/d2c/privacy.html (source: `../docs/privacy.md`, served by GitHub Pages). The text below is the extension part of it.
+✅ https://benbenchuachua.github.io/d2c/privacy.html (live) (source: `../docs/privacy.md`, served by GitHub Pages). The text below is the extension part of it.
 
 ```
 Privacy Policy for D2C
@@ -178,7 +178,7 @@ https://github.com/benbenchuachua/d2c/issues
 
 **Homepage URL** [RECOMMENDED]
 
-https://github.com/benbenchuachua/d2c
+https://benbenchuachua.github.io/d2c/
 
 ## Version History
 
