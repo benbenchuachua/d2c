@@ -12,41 +12,7 @@ enum SelfTest {
         let model = DrawingModel()
         model.reset(screenshot: sampleScreenshot(size: size), size: size, scale: 2, safeTop: 32)
 
-        // "make this [1] bigger and move this [2] over here", drawn while talking.
-        model.listening = true
-        model.updateLive("Make this")
-        model.begin(InkPoint(x: 420, y: 250, pressure: 0.5), tablet: false)
-        for i in 0...36 {
-            let t = Double(i) / 36 * 2 * .pi
-            model.extend(InkPoint(x: 330 + 110 * cos(t), y: 250 + 50 * sin(t), pressure: 0.5))
-        }
-        model.end()
-        model.updateLive("Make this bigger and move this")
-        model.tool = .arrow
-        model.begin(InkPoint(x: 360, y: 330, pressure: 0.5), tablet: false)
-        model.extend(InkPoint(x: 900, y: 180, pressure: 0.5))
-        model.end()
-        model.updateLive("Make this bigger and move this over here.")
-        model.commitLive()
-        model.listening = false
-        model.tool = .rect
-        model.colorIndex = 1
-        model.begin(InkPoint(x: 860, y: 130, pressure: 0.5), tablet: false)
-        model.extend(InkPoint(x: 1180, y: 300, pressure: 0.5))
-        model.end()
-        model.tool = .highlighter
-        model.colorIndex = 2
-        model.begin(InkPoint(x: 240, y: 520, pressure: 0.5), tablet: false)
-        for x in stride(from: 240, through: 700, by: 20) { model.extend(InkPoint(x: CGFloat(x), y: 522, pressure: 0.5)) }
-        model.end()
-        // Starts where stroke 1 started: its badge must not land on top of badge 1.
-        model.tool = .pen
-        model.colorIndex = 3
-        model.begin(InkPoint(x: 420, y: 250, pressure: 0.5), tablet: false)
-        for i in 1...12 { model.extend(InkPoint(x: 420 + CGFloat(i) * 6, y: 250 + CGFloat(i) * 9, pressure: 0.5)) }
-        model.end()
-        model.tool = .pen
-        model.colorIndex = 0
+        scriptSketch(model)
 
         let transcript = model.transcript()
         print("TRANSCRIPT: \(transcript)")
@@ -84,13 +50,178 @@ enum SelfTest {
         NSApp.terminate(nil)
     }
 
+    /// "make this [1] bigger and move this [2] over here", drawn while talking.
+    private static func scriptSketch(_ model: DrawingModel) {
+        model.listening = true
+        model.updateLive("Make this")
+        model.begin(InkPoint(x: 420, y: 250, pressure: 0.5), tablet: false)
+        for i in 0...36 {
+            let t = Double(i) / 36 * 2 * .pi
+            model.extend(InkPoint(x: 330 + 110 * cos(t), y: 250 + 50 * sin(t), pressure: 0.5))
+        }
+        model.end()
+        model.updateLive("Make this bigger and move this")
+        model.tool = .arrow
+        model.begin(InkPoint(x: 360, y: 330, pressure: 0.5), tablet: false)
+        model.extend(InkPoint(x: 900, y: 180, pressure: 0.5))
+        model.end()
+        model.updateLive("Make this bigger and move this over here.")
+        model.commitLive()
+        model.listening = false
+        model.tool = .rect
+        model.colorIndex = 1
+        model.begin(InkPoint(x: 860, y: 130, pressure: 0.5), tablet: false)
+        model.extend(InkPoint(x: 1180, y: 300, pressure: 0.5))
+        model.end()
+        model.tool = .highlighter
+        model.colorIndex = 2
+        model.begin(InkPoint(x: 240, y: 520, pressure: 0.5), tablet: false)
+        for x in stride(from: 240, through: 700, by: 20) { model.extend(InkPoint(x: CGFloat(x), y: 522, pressure: 0.5)) }
+        model.end()
+        // Starts where stroke 1 started: its badge must not land on top of badge 1.
+        model.tool = .pen
+        model.colorIndex = 3
+        model.begin(InkPoint(x: 420, y: 250, pressure: 0.5), tablet: false)
+        for i in 1...12 { model.extend(InkPoint(x: 420 + CGFloat(i) * 6, y: 250 + CGFloat(i) * 9, pressure: 0.5)) }
+        model.end()
+        model.tool = .pen
+        model.colorIndex = 0
+
+    }
+
+    // MARK: - Design renders
+
+    /// `DrawToClaude --render <dir>` renders the overlay pieces to PNGs for
+    /// design review: tray (idle, listening, tooltip), shortcut sheet, review
+    /// sheet, blank board and the notch capsule. Like --selftest it draws on a
+    /// fake page and never touches screen capture, the mic or speech.
+    static func renderViews(outDir: String, notch: NotchController) async {
+        try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
+        let size = CGSize(width: 1280, height: 800)
+        let noop = OverlayActions(done: {}, cancel: {}, toggleMic: {}, send: {}, copyImage: {}, closePreview: {})
+
+        let model = DrawingModel()
+        model.reset(screenshot: sampleScreenshot(size: size), size: size, scale: 2, safeTop: 32)
+        scriptSketch(model)
+        let page = Exporter.image(from: model, crop: false)
+
+        // Tray, idle, with the words that came in.
+        render(stage(page, size: size, crop: 260) {
+            VStack(spacing: 10) {
+                StatusPill(model: model)
+                Tray(model: model, actions: noop, tips: TipCenter())
+            }
+        }, to: "\(outDir)/mac-tray.png")
+
+        // Tooltip over the pen.
+        render(stage(page, size: size, crop: 260) {
+            VStack(spacing: 10) {
+                StatusPill(model: model)
+                Tray(model: model, actions: noop, tips: TipCenter(showing: .init(id: "pen", label: "Pen", keys: ["P"])))
+            }
+        }, to: "\(outDir)/mac-tooltip.png")
+
+        // Shortcut sheet above the tray.
+        render(stage(page, size: size, crop: 480) {
+            VStack(spacing: 10) {
+                KeysSheet()
+                Tray(model: model, actions: noop, tips: TipCenter())
+            }
+        }, to: "\(outDir)/mac-shortcuts.png")
+
+        // Listening: a mark tied to "this", words still coming in, bars up.
+        let live = DrawingModel()
+        live.reset(screenshot: sampleScreenshot(size: size), size: size, scale: 2, safeTop: 32)
+        live.listening = true
+        live.updateLive("Make this")
+        live.begin(InkPoint(x: 420, y: 250, pressure: 0.5), tablet: false)
+        for i in 0...36 {
+            let t = Double(i) / 36 * 2 * .pi
+            live.extend(InkPoint(x: 330 + 110 * cos(t), y: 250 + 50 * sin(t), pressure: 0.5))
+        }
+        live.end()
+        live.commitLive()
+        live.updateLive("bigger and move this")
+        live.meter.set([0.62, 0.9, 0.75, 0.4])
+        render(stage(Exporter.image(from: live, crop: false), size: size, crop: 260) {
+            VStack(spacing: 10) {
+                StatusPill(model: live)
+                Tray(model: live, actions: noop, tips: TipCenter())
+            }
+        }, to: "\(outDir)/mac-listening.png")
+
+        // Review sheet: the whole overlay, so AppKit controls draw too.
+        model.draftText = "Make this [1] bigger and move this [2] over here."
+        model.cropToDrawing = true
+        model.previewImage = Exporter.image(from: model, crop: true)
+        model.previewOpen = true
+        await snapshot(OverlayView(model: model, actions: noop), size: size, to: "\(outDir)/mac-review.png")
+
+        // Blank board with the dot grid.
+        let board = DrawingModel()
+        board.reset(screenshot: nil, size: size, scale: 2, safeTop: 32)
+        scriptSketch(board)
+        board.background = .dots
+        await snapshot(OverlayView(model: board, actions: noop), size: size, to: "\(outDir)/mac-board.png")
+
+        // Notch capsule, with a hovered button's name under it.
+        notch.suspended = true
+        notch.setExpanded(true)
+        notch.hover("Draw on screen", true)
+        let island = CGSize(width: max(notch.expandedWidth, notch.notchSize.width), height: notch.expandedHeight)
+        render(desk(size: island) { NotchView(controller: notch) }, to: "\(outDir)/mac-capsule.png")
+        notch.hover("Draw on screen", false)
+        notch.flash("Pasted into Claude. Check it, then press Return to send.")
+        render(desk(size: island) { NotchView(controller: notch) }, to: "\(outDir)/mac-capsule-message.png")
+        NSApp.terminate(nil)
+    }
+
+    /// The bottom of a fake page with the overlay controls on it, as they sit
+    /// on screen: bottom 20, centred.
+    private static func stage<V: View>(_ page: CGImage?, size: CGSize, crop: CGFloat,
+                                       @ViewBuilder _ content: () -> V) -> some View {
+        ZStack(alignment: .bottom) {
+            if let page {
+                Image(decorative: page, scale: 2).resizable().frame(width: size.width, height: size.height)
+            } else {
+                Ledge.board
+            }
+            content().padding(.bottom, 20)
+        }
+        .frame(width: size.width, height: size.height)
+        .frame(height: crop, alignment: .bottom)
+        .clipped()
+        .environment(\.colorScheme, .light)
+    }
+
+    /// A light desktop under a menu bar, for the notch capsule.
+    private static func desk<V: View>(size: CGSize, @ViewBuilder _ content: () -> V) -> some View {
+        ZStack(alignment: .top) {
+            LinearGradient(colors: [Color(hex: 0xE9ECEF), Color(hex: 0xDCE3EA)], startPoint: .top, endPoint: .bottom)
+            Color.white.opacity(0.55).frame(height: 32)
+            content()
+        }
+        .frame(width: size.width + 80, height: size.height + 20, alignment: .top)
+    }
+
+    private static func render<V: View>(_ view: V, to path: String) {
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        guard let img = renderer.cgImage, let png = Exporter.png(img) else {
+            print("FAILED: \(path)")
+            return
+        }
+        try? png.write(to: URL(fileURLWithPath: path))
+        print("WROTE: \(path)")
+    }
+
     private static func snapshot<V: View>(_ view: V, size: CGSize, to path: String) async {
         let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
         host.frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = host
         host.layoutSubtreeIfNeeded()
-        try? await Task.sleep(for: .milliseconds(600)) // let SwiftUI settle and animations finish
+        try? await Task.sleep(for: .milliseconds(1200)) // let SwiftUI settle and the springs finish
         host.layoutSubtreeIfNeeded()
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: rep)

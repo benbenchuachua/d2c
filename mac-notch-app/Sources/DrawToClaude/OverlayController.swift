@@ -25,7 +25,11 @@ final class OverlayController {
     init(handoff: ClaudeHandoff) {
         self.handoff = handoff
         speech.onText = { [weak self] text in self?.model.updateLive(text) }
-        speech.onEnd = { [weak self] in self?.model.commitLive() }
+        speech.onEnd = { [weak self] in
+            self?.model.commitLive()
+            self?.model.meter.reset()
+        }
+        speech.onLevel = { [weak self] rms in self?.model.meter.feed(rms: rms) }
         speech.onError = { [weak self] message in
             self?.model.listening = false
             self?.showToast(message, error: true)
@@ -171,6 +175,7 @@ final class OverlayController {
     private func startMic() {
         guard !model.listening else { return }
         model.listening = true
+        model.meter.reset()
         Task {
             let ok = await speech.start()
             if !ok { model.listening = false }

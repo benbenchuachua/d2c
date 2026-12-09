@@ -6,3 +6,4 @@ dist/
 .impeccable/mocks/
 .impeccable/hook.cache.json
 devlog/
+.impeccable/launch/

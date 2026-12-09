@@ -35,7 +35,8 @@
   const MAX_PIXELS = 1_500_000;
   const MAX_SIDE = 2000;
   const CROP_PAD = 48;
-  const GRAPHITE = '#2B2D31';
+  // Badge face for highlighter marks (part of the image Claude receives; unchanged).
+  const BADGE_INK = '#2B2D31';
 
   const ICON = {
     pen: '<path d="M4 20l4-1 11-11-3-3L5 16l-1 4z"/><path d="M14 6l3 3"/>',
@@ -52,105 +53,235 @@
     dots: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h.01M15 9h.01M9 15h.01M15 15h.01"/>'
   };
 
-  // One text size (13px) everywhere; rank comes from weight.
+  // "Ledge": one graphite bar on the bottom edge, a quiet status pill above
+  // it, and board-coloured sheets. Tokens are shared with the Mac app
+  // (same numbers, px here, pt there). One spring, one ease, one exit.
+  const SPRING = 'linear(0, 0.049, 0.161, 0.3, 0.441, 0.572, 0.684, 0.776, 0.849, 0.904, 0.943, 0.971, 0.989, 1.001, 1.007, 1.01, 1.011, 1.011, 1.009, 1.008, 1.006, 1.005, 1.004, 1.002, 1)';
+  const EXIT_MS = 160;
   const CSS = `
     :host { all: initial; }
     * { box-sizing: border-box; }
-    .root { position: fixed; inset: 0; font: 400 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #1C2024; cursor: crosshair; user-select: none; -webkit-user-select: none; -webkit-font-smoothing: antialiased; }
+    .root {
+      --graphite: rgba(30, 31, 34, .96);
+      --graphite-solid: #1E1F22;
+      --tip: #111214;
+      --on: #F4F4F2;
+      --on-2: #A9ADB4;
+      --icon: #C9CCD1;
+      --edge: inset 0 0 0 1px rgba(255, 255, 255, .07), inset 0 1px 0 rgba(255, 255, 255, .06);
+      --float: 0 0 0 1px rgba(16, 17, 19, .10), 0 2px 4px rgba(16, 17, 19, .10), 0 12px 32px rgba(16, 17, 19, .22);
+      --lift: 0 0 0 1px rgba(16, 17, 19, .08), 0 24px 64px rgba(16, 17, 19, .32);
+      --board: #FBFBF9;
+      --paper: #FFFFFF;
+      --pane: #EEEEEA;
+      --ink: #1C2024;
+      --muted: #6B6E75;
+      --hair: #E2E2DE;
+      --accent: #C2531F;
+      --accent-hover: #AD4818;
+      --accent-press: #9C4115;
+      --brand: #D9622B;
+      --ok: #23845A;
+      --err: #B42318;
+      --spring: ${SPRING};
+      --ease: cubic-bezier(.16, 1, .3, 1);
+      --tray-bottom: 20px;
+      --tray-h: 52px;
+      --above-tray: calc(var(--tray-bottom) + var(--tray-h) + 10px);
+      position: fixed; inset: 0;
+      font: 400 13px/1.4 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--ink); cursor: crosshair;
+      user-select: none; -webkit-user-select: none; -webkit-font-smoothing: antialiased;
+      transition: opacity ${EXIT_MS}ms ease-in;
+    }
+    .root.leaving { opacity: 0; pointer-events: none; }
     canvas.layer { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
-    .frame { position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.55), inset 0 0 0 3px rgba(43,45,49,.42); }
+    .frame { position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .55), inset 0 0 0 3px rgba(30, 31, 34, .4); }
 
-    /* The tray: every control lives on the bottom edge. */
-    .tray { position: absolute; left: 50%; bottom: 18px; transform: translate(-50%, 0); display: flex; align-items: center; gap: 2px; height: 50px; padding: 0 7px 0 10px; background: ${GRAPHITE}; color: #C9CCD1; border-radius: 13px; box-shadow: 0 10px 28px rgba(16,17,19,.22), 0 2px 6px rgba(16,17,19,.18), inset 0 1px 0 rgba(255,255,255,.07); cursor: default; white-space: nowrap; transition: opacity .22s cubic-bezier(.16,1,.3,1), transform .26s cubic-bezier(.16,1,.3,1); }
-    .inking .tray { opacity: .16; transform: translate(-50%, 12px); pointer-events: none; }
-    .sep { width: 1px; height: 24px; background: rgba(255,255,255,.13); margin: 0 7px; flex: none; }
-    button { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; min-width: 34px; padding: 0 8px; border-radius: 8px; color: inherit; cursor: pointer; font-weight: 500; transition: background-color .12s ease, color .12s ease; }
-    .tray button:hover { background: rgba(255,255,255,.08); color: #FBFBF9; }
-    .tray button:focus-visible { outline: 2px solid #FBFBF9; outline-offset: -2px; }
-    .tray button[aria-pressed="true"] { background: rgba(255,255,255,.14); color: #FBFBF9; }
-    .tray button:disabled { opacity: .35; cursor: default; }
-    svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+    /* Graphite surfaces: near-opaque, so they hold over any page. */
+    .tray, .keys, .toast, .tip { background: var(--graphite); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4); }
+    .tip { background: var(--tip); }
 
-    /* Marker swatches: the chosen marker lifts out of its slot. */
-    .markers { display: flex; align-items: flex-end; height: 100%; padding-bottom: 7px; gap: 4px; }
-    button.marker { height: 36px; min-width: 22px; width: 22px; padding: 0; align-items: flex-end; border-radius: 6px; }
-    button.marker span { display: block; width: 12px; height: 26px; border-radius: 4px 4px 3px 3px; box-shadow: inset 0 -5px 0 rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.18); transition: transform .2s cubic-bezier(.16,1,.3,1), box-shadow .2s ease; }
-    .tray button.marker:hover { background: transparent; }
-    button.marker:hover span { transform: translateY(-2px); }
-    .tray button.marker[aria-pressed="true"] { background: transparent; }
-    button.marker[aria-pressed="true"] span { transform: translateY(-8px); box-shadow: inset 0 -5px 0 rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.18), 0 0 0 2px ${GRAPHITE}, 0 0 0 3.5px #FBFBF9; }
+    @keyframes fadeIn { from { opacity: 0; } }
+    @keyframes fadeOut { to { opacity: 0; } }
+    @keyframes rise16 { from { transform: translateY(16px); } }
+    @keyframes rise8 { from { transform: translateY(8px); } }
+    @keyframes sheetIn { from { transform: translateY(8px) scale(.98); } }
+    @keyframes sheetOut { to { opacity: 0; transform: translateY(4px) scale(.99); } }
 
-    .tray button.mic.live { background: #B0502C; color: #fff; }
-    .tray button.mic.live svg { animation: breathe 1.4s ease-in-out infinite; }
-    @keyframes breathe { 50% { opacity: .55; } }
-    .tray button.review { margin-left: 6px; padding: 0 12px; background: #B0502C; color: #fff; font-weight: 600; }
-    .tray button.review:hover { background: #9A4524; color: #fff; }
-    .review kbd { font: inherit; font-weight: 400; opacity: .75; }
-    .tray button.cancel { padding: 0 9px 0 7px; }
-    .tray button.cancel kbd { font: inherit; font-weight: 500; font-size: 12px; line-height: 18px; padding: 0 5px; border-radius: 5px; background: rgba(255,255,255,.1); color: #FBFBF9; }
+    /* The tray: every control lives on one bar at the bottom. */
+    .tray {
+      position: absolute; left: 0; right: 0; bottom: var(--tray-bottom); margin: 0 auto;
+      width: max-content; max-width: calc(100vw - 16px); height: var(--tray-h); padding: 8px;
+      display: flex; align-items: center; gap: 2px;
+      border-radius: 18px; box-shadow: var(--edge), var(--float);
+      color: var(--icon); cursor: default; white-space: nowrap;
+      transition: opacity 200ms var(--ease), transform 550ms var(--spring);
+      animation: rise16 550ms var(--spring) backwards, fadeIn 200ms var(--ease) backwards;
+    }
+    .inking .tray { opacity: .16; transform: translateY(12px); pointer-events: none; transition: opacity 160ms ease-out, transform 160ms ease-out; }
+    .sep { width: 1px; height: 20px; background: rgba(255, 255, 255, .10); margin: 0 6px; flex: none; }
 
-    /* Status: one line, only the next step. */
-    .status { position: absolute; left: 50%; bottom: 80px; transform: translate(-50%, 0); max-width: min(720px, calc(100vw - 32px)); padding: 7px 12px; background: rgba(251,251,249,.96); color: #1C2024; border-radius: 9px; box-shadow: 0 0 0 1px rgba(43,45,49,.12), 0 4px 14px rgba(16,17,19,.1); pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; transition: opacity .22s cubic-bezier(.16,1,.3,1), transform .26s cubic-bezier(.16,1,.3,1); }
-    .status > span { direction: ltr; unicode-bidi: isolate; }
-    .inking .status { opacity: .55; transform: translate(-50%, 6px); }
-    .status .next { color: #6B6E75; }
-    .status .next b { color: #1C2024; font-weight: 600; }
-    .status .interim { color: #6B6E75; }
-    .status .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #B0502C; margin-right: 7px; vertical-align: 1px; animation: breathe 1.4s ease-in-out infinite; }
-    .ref { display: inline-block; width: 20px; height: 20px; margin: 0 2px; border-radius: 50%; color: #fff; font-weight: 600; font-size: 11px; line-height: 20px; text-align: center; vertical-align: 0; font-variant-numeric: tabular-nums; box-shadow: inset 0 -2px 0 rgba(0,0,0,.18); }
+    button { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; min-width: 36px; padding: 0 10px; border-radius: 10px; font: inherit; font-weight: 500; color: inherit; cursor: pointer; transition: background-color 200ms var(--ease), color 200ms var(--ease), box-shadow 200ms var(--ease), opacity 200ms var(--ease); }
+    .tray button.icon { width: 36px; padding: 0; }
+    .tray button:hover { background: rgba(255, 255, 255, .08); color: var(--on); }
+    .tray button:active { background: rgba(255, 255, 255, .18); }
+    .tray button[aria-pressed="true"] { background: rgba(255, 255, 255, .13); color: var(--on); }
+    .tray button:focus-visible { outline: 2px solid var(--on); outline-offset: -2px; }
+    svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
-    /* Shortcut cheatsheet, docked above the tray. */
-    .keys { position: absolute; left: 50%; bottom: 80px; transform: translate(-50%, 0); width: min(560px, calc(100vw - 32px)); padding: 14px 16px 12px; background: ${GRAPHITE}; color: #C9CCD1; border-radius: 13px; box-shadow: 0 16px 40px rgba(16,17,19,.28), 0 2px 6px rgba(16,17,19,.18); cursor: default; display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; animation: rise .22s cubic-bezier(.16,1,.3,1); }
-    .keys .head { grid-column: 1 / -1; display: flex; justify-content: space-between; margin-bottom: 8px; color: #FBFBF9; font-weight: 600; }
-    .keys .head span { color: #8F939A; font-weight: 400; }
-    .keys .k { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; border-top: 1px solid rgba(255,255,255,.07); }
-    .keys kbd { font: inherit; font-weight: 600; color: #FBFBF9; display: inline-flex; gap: 3px; }
-    .keys kbd i { font-style: normal; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px; background: rgba(255,255,255,.1); box-shadow: inset 0 -1px 0 rgba(0,0,0,.35); text-align: center; line-height: 20px; }
-    @keyframes rise { from { opacity: 0; transform: translate(-50%, 8px); } }
+    /* Markers keep the pen shape so they never read as number badges.
+       The chosen one lifts out of its slot and gets a dot under it. */
+    .markers { display: flex; align-items: stretch; gap: 2px; height: 36px; padding: 0 2px; }
+    .tray button.marker { display: block; position: relative; width: 24px; min-width: 24px; padding: 0; border-radius: 8px; }
+    .tray button.marker:hover, .tray button.marker:active, .tray button.marker[aria-pressed="true"] { background: transparent; }
+    .marker .body { position: absolute; left: 5px; bottom: 4px; width: 14px; height: 28px; border-radius: 4px 4px 3px 3px; box-shadow: inset 0 -6px 0 rgba(0, 0, 0, .2), inset 0 1px 0 rgba(255, 255, 255, .2); transform: translateY(3px); filter: brightness(.9); transition: transform 550ms var(--spring), filter 200ms var(--ease); }
+    .marker.black .body { box-shadow: inset 0 -6px 0 rgba(0, 0, 0, .2), inset 0 1px 0 rgba(255, 255, 255, .2), 0 0 0 1px rgba(255, 255, 255, .18); }
+    .marker:hover .body { transform: translateY(0); filter: brightness(1); }
+    .marker[aria-pressed="true"] .body { transform: translateY(-6px); filter: none; }
+    .marker::after { content: ""; position: absolute; left: 10px; bottom: -3px; width: 4px; height: 4px; border-radius: 50%; background: var(--on); opacity: 0; transform: scale(.4); transition: opacity 200ms var(--ease), transform 550ms var(--spring); }
+    .marker[aria-pressed="true"]::after { opacity: 1; transform: none; }
 
-    .toast { position: absolute; left: 50%; bottom: 128px; transform: translate(-50%, 0); padding: 8px 13px; border-radius: 9px; background: ${GRAPHITE}; color: #FBFBF9; font-weight: 500; box-shadow: 0 8px 24px rgba(16,17,19,.25); pointer-events: none; animation: rise .22s cubic-bezier(.16,1,.3,1); }
-    .toast.error { background: #B42318; }
+    .tray button.mic.live { background: var(--accent); color: #fff; }
+    .tray button.mic.live:hover { background: var(--accent-hover); }
+    .tray button.mic.live:active { background: var(--accent-press); }
+    .tray button.cancel { padding: 0 7px 0 9px; gap: 5px; }
+    .tray button.review { margin-left: 6px; padding: 0 14px; background: var(--accent); color: #fff; font-weight: 600; }
+    .tray button.review:hover { background: var(--accent-hover); color: #fff; }
+    .tray button.review:active { background: var(--accent-press); }
+    .review kbd { font: inherit; opacity: .75; }
+
+    /* Keycaps: the same chip in the tray, the sheet and tooltips. */
+    .cap { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 5px; background: rgba(255, 255, 255, .10); box-shadow: inset 0 -1px 0 rgba(0, 0, 0, .4); font: 600 11.5px/1 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--on); font-style: normal; }
+
+    /* Tooltips: custom, so they carry the key and never cover the ink. */
+    .tip { position: absolute; left: 0; bottom: var(--above-tray); z-index: 3; display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 7px; color: var(--on); font-size: 12px; font-weight: 500; line-height: 1.4; white-space: nowrap; pointer-events: none; box-shadow: 0 0 0 1px rgba(16, 17, 19, .10), 0 4px 12px rgba(16, 17, 19, .22); opacity: 0; transform: translateY(2px); transition: opacity 140ms var(--ease), transform 140ms var(--ease); }
+    .tip.show { opacity: 1; transform: none; }
+    .tip kbd { display: inline-flex; gap: 3px; font: inherit; }
+    .tip .cap { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 4px; background: rgba(255, 255, 255, .08); box-shadow: none; color: var(--on-2); }
+
+    /* Status pill: one line, only the next step, or your words as they come. */
+    .status {
+      position: absolute; left: 0; right: 0; bottom: var(--above-tray); margin: 0 auto;
+      width: max-content; max-width: min(720px, calc(100vw - 32px)); height: 32px; padding: 0 14px 0 12px;
+      display: flex; align-items: center; gap: 8px;
+      border-radius: 999px; background: rgba(251, 251, 249, .96); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4);
+      box-shadow: var(--float); color: var(--ink); pointer-events: none;
+      transition: opacity 200ms var(--ease);
+      animation: rise8 550ms var(--spring) 40ms backwards, fadeIn 200ms var(--ease) 40ms backwards;
+    }
+    .inking .status { opacity: .55; transition: opacity 160ms ease-out; }
+    .status.covered { opacity: 0; }
+    .status .lead { display: flex; align-items: center; gap: 6px; flex: none; }
+    .status .dot { width: 6px; height: 6px; border-radius: 50%; background: #B8BAB5; transition: background-color 200ms var(--ease); }
+    .status.live .dot { background: var(--brand); }
+    .status .bars { display: none; align-items: center; gap: 2px; height: 14px; }
+    .status.live .bars { display: flex; }
+    .status .bars i { width: 3px; height: 4px; border-radius: 1.5px; background: var(--accent); transition: height 200ms var(--ease); }
+    .status.sound .bars i { animation: level 720ms ease-in-out infinite alternate; }
+    .status.sound .bars i:nth-child(2) { animation-duration: 540ms; animation-delay: -260ms; }
+    .status.sound .bars i:nth-child(3) { animation-duration: 860ms; animation-delay: -120ms; }
+    .status.sound .bars i:nth-child(4) { animation-duration: 620ms; animation-delay: -400ms; }
+    @keyframes level { 0% { height: 4px; } 35% { height: 14px; } 60% { height: 7px; } 100% { height: 11px; } }
+    .status .line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; }
+    .status .line > span { direction: ltr; unicode-bidi: isolate; }
+    .status .next, .status .interim { color: var(--muted); }
+    .status .next b { color: var(--ink); font-weight: 600; }
+    .ref { display: inline-block; width: 20px; height: 20px; margin: 0 2px; border-radius: 50%; color: #fff; font-weight: 600; font-size: 11px; line-height: 20px; text-align: center; vertical-align: -1px; font-variant-numeric: tabular-nums; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .18); }
+
+    /* Shortcut sheet, docked above the tray. */
+    .keys {
+      position: absolute; left: 0; right: 0; bottom: var(--above-tray); margin: 0 auto; z-index: 2;
+      width: min(560px, calc(100vw - 32px)); padding: 18px 20px 16px;
+      display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px;
+      border-radius: 18px; box-shadow: var(--edge), var(--lift); color: var(--on); cursor: default;
+      transform-origin: 50% 100%;
+      animation: sheetIn 550ms var(--spring) backwards, fadeIn 200ms var(--ease) backwards;
+    }
+    .keys.out { animation: sheetOut ${EXIT_MS}ms ease-in forwards; }
+    .keys .head { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; font-weight: 600; }
+    .keys .head span { color: var(--on-2); font-weight: 400; }
+    .keys .k { display: flex; justify-content: space-between; align-items: center; gap: 12px; height: 30px; border-top: 1px solid rgba(255, 255, 255, .06); }
+    .keys kbd { display: inline-flex; gap: 3px; font: inherit; }
+
+    /* Toasts sit above the status pill. */
+    .toast {
+      position: absolute; left: 0; right: 0; bottom: calc(var(--above-tray) + 42px); margin: 0 auto; z-index: 4;
+      width: max-content; max-width: min(560px, calc(100vw - 32px)); min-height: 32px; padding: 6px 14px;
+      display: flex; align-items: center; gap: 8px;
+      border-radius: 16px; box-shadow: var(--edge), var(--float); color: var(--on); font-weight: 500; line-height: 20px; white-space: normal; pointer-events: none;
+      animation: rise8 550ms var(--spring) backwards, fadeIn 200ms var(--ease) backwards;
+    }
+    .toast.success::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 1px rgba(255, 255, 255, .12); flex: none; }
+    .toast.error { background: var(--err); -webkit-backdrop-filter: none; backdrop-filter: none; color: #fff; box-shadow: var(--float); }
+    .toast.out { animation: fadeOut ${EXIT_MS}ms ease-in forwards; }
 
     /* Review sheet. */
-    .scrim { position: absolute; inset: 0; background: rgba(22,23,25,.46); display: flex; align-items: center; justify-content: center; padding: 24px; cursor: default; animation: fade .18s ease-out; }
-    @keyframes fade { from { opacity: 0; } }
-    .sheet { background: #FBFBF9; border-radius: 14px; box-shadow: 0 24px 64px rgba(16,17,19,.35), 0 2px 8px rgba(16,17,19,.15); width: min(1040px, 100%); max-height: 100%; display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr); overflow: hidden; animation: sheetIn .28s cubic-bezier(.16,1,.3,1); }
-    @keyframes sheetIn { from { opacity: 0; transform: translateY(10px) scale(.985); } }
-    .sheet .imgwrap { background: #EEEEEA; display: flex; align-items: center; justify-content: center; padding: 20px; min-height: 260px; }
-    .sheet .imgwrap canvas { max-width: 100%; max-height: 68vh; border-radius: 6px; box-shadow: 0 1px 3px rgba(16,17,19,.16), 0 6px 18px rgba(16,17,19,.08); background: #fff; }
-    .sheet .side { display: flex; flex-direction: column; gap: 12px; padding: 18px; min-height: 0; }
-    .sheet .title { font-weight: 600; }
-    .sheet .hint { color: #5F626A; }
-    .sheet textarea { all: unset; box-sizing: border-box; flex: 1; min-height: 150px; padding: 10px 12px; background: #fff; border: 1px solid #D8D9D6; border-radius: 9px; font: inherit; line-height: 1.55; color: #1C2024; white-space: pre-wrap; overflow: auto; cursor: text; user-select: text; -webkit-user-select: text; caret-color: #B0502C; transition: border-color .12s ease, box-shadow .12s ease; }
-    .sheet textarea::placeholder { color: #85888E; }
-    .sheet textarea::selection { background: rgba(176,80,44,.2); }
-    .sheet textarea:focus { border-color: ${GRAPHITE}; box-shadow: 0 0 0 3px rgba(43,45,49,.12); }
-    .sheet label { display: flex; align-items: center; gap: 8px; color: #3A3D42; cursor: pointer; }
-    .sheet input[type="checkbox"] { accent-color: #B0502C; width: 15px; height: 15px; margin: 0; }
+    .scrim { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(22, 23, 25, .42); cursor: default; animation: fadeIn 200ms var(--ease) backwards; }
+    .scrim.out { animation: fadeOut ${EXIT_MS}ms ease-in forwards; }
+    .scrim.out .sheet { animation: sheetOut ${EXIT_MS}ms ease-in forwards; }
+    .sheet { width: min(1040px, 100%); max-height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 380px; overflow: hidden; background: var(--board); border-radius: 18px; box-shadow: var(--lift); animation: sheetIn 550ms var(--spring) backwards, fadeIn 200ms var(--ease) backwards; }
+    .sheet .imgwrap { display: flex; align-items: center; justify-content: center; min-height: 260px; padding: 28px; background: var(--pane); }
+    .sheet .imgwrap canvas { display: block; max-width: 100%; max-height: 66vh; border-radius: 8px; background: #fff; box-shadow: 0 0 0 1px var(--hair), 0 2px 8px rgba(16, 17, 19, .08); }
+    .sheet .side { display: flex; flex-direction: column; gap: 14px; min-height: 0; padding: 22px 22px 20px; }
+    .sheet .intro { display: flex; flex-direction: column; gap: 4px; }
+    .sheet .title { font-size: 15px; font-weight: 600; line-height: 1.3; }
+    .sheet .hint { color: var(--muted); }
+    .sheet textarea { all: unset; box-sizing: border-box; flex: 1; min-height: 160px; padding: 12px 14px; background: var(--paper); border: 1px solid var(--hair); border-radius: 12px; font: inherit; line-height: 1.55; color: var(--ink); white-space: pre-wrap; overflow: auto; cursor: text; user-select: text; -webkit-user-select: text; caret-color: var(--accent); transition: border-color 200ms var(--ease), box-shadow 200ms var(--ease); }
+    .sheet textarea::placeholder { color: var(--muted); }
+    .sheet textarea::selection { background: rgba(194, 83, 31, .18); }
+    .sheet textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(194, 83, 31, .22); }
+    .sheet textarea::-webkit-scrollbar { width: 10px; }
+    .sheet textarea::-webkit-scrollbar-thumb { background: #D3D4D0; border: 3px solid var(--paper); border-radius: 6px; }
+    .sheet label { display: flex; align-items: center; gap: 8px; width: max-content; color: var(--ink); cursor: pointer; }
+    .sheet label:has(input:disabled) { color: var(--muted); cursor: default; }
+    .sheet input[type="checkbox"] { -webkit-appearance: none; appearance: none; display: grid; place-content: center; width: 16px; height: 16px; margin: 0; border: 1px solid #B9BBB6; border-radius: 4px; background: var(--paper); cursor: inherit; transition: background-color 200ms var(--ease), border-color 200ms var(--ease); }
+    .sheet input[type="checkbox"]::after { content: ""; width: 8px; height: 4px; border-left: 2px solid #fff; border-bottom: 2px solid #fff; transform: translateY(-1px) rotate(-45deg); opacity: 0; }
+    .sheet input[type="checkbox"]:checked { background: var(--ink); border-color: var(--ink); }
+    .sheet input[type="checkbox"]:checked::after { opacity: 1; }
+    .sheet input[type="checkbox"]:disabled { opacity: .5; }
+    .sheet input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .sheet .row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
-    .sheet button { height: 34px; padding: 0 12px; border: 1px solid #D8D9D6; background: #fff; color: #1C2024; }
-    .sheet button:hover { background: #F1F1EE; }
-    .sheet button:focus-visible { outline: 2px solid ${GRAPHITE}; outline-offset: 2px; }
-    .sheet button.primary { border-color: transparent; background: #B0502C; color: #fff; font-weight: 600; }
-    .sheet button.primary:hover { background: #9A4524; }
-    .sheet button.primary kbd { font: inherit; font-weight: 400; opacity: .75; }
-    .sheet button.copied { border-color: transparent; background: #23845A; color: #fff; }
-    .sheet button.failed { border-color: transparent; background: #B42318; color: #fff; }
+    .sheet button { padding: 0 14px; background: var(--paper); border: 1px solid var(--hair); color: var(--ink); }
+    .sheet button:hover { background: #F4F4F1; }
+    .sheet button:active { background: #ECECE8; }
+    .sheet button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .sheet button.primary { border-color: transparent; background: var(--accent); color: #fff; font-weight: 600; }
+    .sheet button.primary:hover { background: var(--accent-hover); }
+    .sheet button.primary:active { background: var(--accent-press); }
+    .sheet button.primary:disabled { opacity: .7; cursor: default; }
+    .sheet button.primary kbd { font: inherit; opacity: .75; }
+    .sheet button.copied { border-color: transparent; background: var(--ok); color: #fff; }
+    .sheet button.failed { border-color: transparent; background: var(--err); color: #fff; }
+
     @media (max-width: 760px) {
       .sheet { grid-template-columns: 1fr; overflow: auto; }
-      .sheet .imgwrap { min-height: 180px; }
+      .sheet .imgwrap { min-height: 180px; padding: 20px; }
       .tray .opt { display: none; }
     }
     @media (max-width: 560px) {
-      .tray { padding: 0 5px 0 7px; }
+      .tray { padding: 8px 6px; }
       .tray .sep { margin: 0 3px; }
-      .tray button { min-width: 30px; padding: 0 6px; }
-      .tray button.marker { min-width: 18px; width: 18px; }
-      .tray button.cancel kbd { display: none; }
-      .tray button.review kbd { display: none; }
+      .tray button { min-width: 32px; padding: 0 8px; }
+      .tray button.icon { width: 32px; }
+      .tray button.marker { width: 20px; min-width: 20px; }
+      .marker .body { left: 3px; }
+      .marker::after { left: 8px; }
+      .tray button.cancel { width: 32px; padding: 0; }
+      .tray button.cancel kbd, .tray button.review kbd { display: none; }
+      .keys { grid-template-columns: 1fr; }
     }
+    @media (prefers-reduced-transparency: reduce) {
+      .tray, .keys, .toast { background: var(--graphite-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+      .status { background: var(--board); -webkit-backdrop-filter: none; backdrop-filter: none; }
+    }
+    /* Reduced motion: no movement, fades only, 120ms at most. */
     @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { animation: none !important; transition: none !important; }
+      .root, .root * { transition-duration: 120ms !important; transition-property: opacity, background-color, color, border-color, box-shadow, filter !important; }
+      .tray, .status, .keys, .toast, .sheet, .scrim { animation: fadeIn 120ms ease-out backwards !important; }
+      .keys.out, .toast.out, .scrim.out, .scrim.out .sheet { animation: fadeOut 120ms ease-in forwards !important; }
+      .inking .tray, .tip { transform: none; }
+      .status.live .bars i { height: 8px; animation: none !important; }
     }
     .hidden { display: none !important; }
   `;
@@ -179,19 +310,27 @@
     finalizedUpTo: 0,
     recognition: null,
     previewOpen: false,
-    keysOpen: false
+    keysOpen: false,
+    sound: false // the recognizer hears sound (drives the level bars)
   };
   const strokes = () => state.history[state.hi];
 
   // ---------- DOM ----------
-  let host, shadow, rootEl, bgCanvas, inkCanvas, liveCanvas, tray, status, keysEl, toastEl, scrim;
+  let host, shadow, rootEl, bgCanvas, inkCanvas, liveCanvas, tray, status, statusLine, keysEl, toastEl, scrim, tipEl;
   let bgCtx, inkCtx, liveCtx;
   let dpr = 1, W = 0, H = 0;
   let placedBadges = []; // badge spots for the committed strokes, reused while drawing
+  let removeTimer = 0;
   const btn = {};
+  const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const exitMs = () => (reducedMotion() ? 120 : EXIT_MS);
 
   function svgIcon(name) {
     return `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
+  }
+
+  function capsHTML(keys) {
+    return keys.map((k) => `<i class="cap">${k}</i>`).join('');
   }
 
   function build() {
@@ -224,10 +363,9 @@
 
     const markers = el('div', 'markers');
     COLORS.forEach((c, i) => {
-      const b = el('button', 'marker');
-      b.title = `${c.name} marker (${i + 1})`;
-      b.setAttribute('aria-label', `${c.name} marker`);
-      const body = el('span');
+      const b = el('button', 'marker ' + c.id);
+      setTip(b, `${c.name} marker`, [String(i + 1)]);
+      const body = el('span', 'body');
       body.style.background = c.value;
       b.append(body);
       b.addEventListener('click', () => setColor(c.value));
@@ -237,33 +375,63 @@
     tray.append(markers, el('div', 'sep'));
 
     for (const [tool, label, key] of TOOL_LIST) {
-      btn[tool] = iconButton(tool, `${label} (${key})`, () => setTool(tool));
+      btn[tool] = iconButton(tool, label, [key], () => setTool(tool));
       tray.append(btn[tool]);
     }
     tray.append(el('div', 'sep'));
 
-    btn.mic = iconButton('mic', 'Talk while you draw (hold Space, or M)', () => toggleMic());
+    btn.mic = iconButton('mic', 'Talk', ['Space'], () => toggleMic());
     btn.mic.classList.add('mic');
+    btn.mic.setAttribute('aria-label', 'Talk while you draw (hold Space, or M)');
     if (!speechSupported()) btn.mic.classList.add('hidden');
-    btn.bg = iconButton('screen', 'Background (G)', cycleBackground);
+    btn.bg = iconButton('screen', 'Background', ['G'], cycleBackground);
     btn.bg.classList.add('opt');
-    btn.keys = iconButton('keys', 'Shortcuts (?)', () => toggleKeys());
+    btn.keys = iconButton('keys', 'Shortcuts', ['?'], () => toggleKeys());
     btn.keys.classList.add('opt');
     // Leaving should never be a guess: the close button says its key.
-    btn.cancel = iconButton('close', 'Close D2C (Esc)', close);
+    btn.cancel = iconButton('close', 'Close D2C', ['Esc'], close);
+    btn.cancel.classList.remove('icon');
     btn.cancel.classList.add('cancel');
-    btn.cancel.insertAdjacentHTML('beforeend', '<kbd>Esc</kbd>');
+    btn.cancel.insertAdjacentHTML('beforeend', '<kbd class="cap">Esc</kbd>');
     btn.review = el('button', 'review');
     btn.review.innerHTML = 'Review <kbd>↵</kbd>';
-    btn.review.title = 'Review and send (Return)';
+    setTip(btn.review, 'Review and send', ['↵']);
     btn.review.addEventListener('click', openPreview);
     tray.append(btn.mic, btn.bg, btn.keys, btn.cancel, btn.review);
 
+    // Status pill: a leading dot (and level bars while listening), then one line.
     status = el('div', 'status');
     status.setAttribute('aria-live', 'polite');
+    const lead = el('span', 'lead');
+    lead.setAttribute('aria-hidden', 'true');
+    const bars = el('span', 'bars');
+    for (let i = 0; i < 4; i++) bars.append(el('i'));
+    lead.append(el('span', 'dot'), bars);
+    statusLine = el('span', 'line');
+    status.append(lead, statusLine);
+
     toastEl = el('div', 'toast hidden');
-    rootEl.append(status, tray, toastEl);
+    toastEl.setAttribute('role', 'status');
+    tipEl = el('div', 'tip');
+    tipEl.setAttribute('aria-hidden', 'true');
+    rootEl.append(status, tray, tipEl, toastEl);
     shadow.append(rootEl);
+
+    // Tooltips: first one after a short hover, then instant while moving along the tray.
+    tray.addEventListener('pointerover', (e) => {
+      const b = e.target.closest?.('button[data-tip]');
+      if (b) tipWant(b);
+    });
+    tray.addEventListener('pointerout', (e) => {
+      const b = e.target.closest?.('button[data-tip]');
+      if (b && !b.contains(e.relatedTarget)) tipHide();
+    });
+    tray.addEventListener('pointerdown', () => tipHide(true));
+    tray.addEventListener('focusin', (e) => {
+      const b = e.target.closest?.('button[data-tip]');
+      if (b && b.matches(':focus-visible')) tipShow(b);
+    });
+    tray.addEventListener('focusout', () => tipHide());
 
     // Keep the page from seeing keys typed into our UI (e.g. the review box).
     for (const type of ['keydown', 'keyup', 'keypress', 'input', 'paste', 'copy', 'cut']) {
@@ -284,19 +452,69 @@
     return e;
   }
 
-  function iconButton(icon, title, onClick) {
-    const b = el('button');
+  // Label and keys for the custom tooltip; the accessible name says both.
+  function setTip(b, label, keys) {
+    b.dataset.tip = label;
+    b.dataset.keys = keys.join(' ');
+    b.setAttribute('aria-label', `${label} (${keys.join(' ')})`);
+  }
+
+  function iconButton(icon, label, keys, onClick) {
+    const b = el('button', 'icon');
     b.innerHTML = svgIcon(icon);
-    b.title = title;
-    b.setAttribute('aria-label', title);
+    setTip(b, label, keys);
     b.addEventListener('click', onClick);
     return b;
+  }
+
+  // ---------- tooltips ----------
+  const TIP_DELAY = 600, TIP_WARM = 300;
+  let tipTimer = 0, tipClosedAt = 0, tipFor = null;
+  function tipWant(b) {
+    if (rootEl.classList.contains('inking')) return;
+    clearTimeout(tipTimer);
+    if (tipFor && tipEl.classList.contains('show')) return tipShow(b);
+    const warm = performance.now() - tipClosedAt < TIP_WARM;
+    if (warm) tipShow(b);
+    else tipTimer = setTimeout(() => tipShow(b), TIP_DELAY);
+  }
+  function tipShow(b) {
+    clearTimeout(tipTimer);
+    if (!state.open || rootEl.classList.contains('inking') || tray.classList.contains('hidden')) return;
+    tipFor = b;
+    const keys = (b.dataset.keys || '').split(' ').filter(Boolean);
+    tipEl.innerHTML = '';
+    tipEl.append(document.createTextNode(b.dataset.tip));
+    if (keys.length) {
+      const kbd = el('kbd');
+      kbd.innerHTML = capsHTML(keys);
+      tipEl.append(kbd);
+    }
+    // Centre on the button, kept inside the window.
+    const r = b.getBoundingClientRect();
+    const w = tipEl.offsetWidth;
+    const x = Math.max(8, Math.min(W - w - 8, r.left + r.width / 2 - w / 2));
+    tipEl.style.left = `${Math.round(x)}px`;
+    tipEl.classList.add('show');
+    // The pill sits at the same height: step it aside while a tooltip covers it.
+    const s = status.getBoundingClientRect();
+    status.classList.toggle('covered', x < s.right && x + w > s.left);
+  }
+  function tipHide(now) {
+    clearTimeout(tipTimer);
+    if (tipFor && tipEl.classList.contains('show')) tipClosedAt = now ? 0 : performance.now();
+    tipFor = null;
+    tipEl?.classList.remove('show');
+    status?.classList.remove('covered');
   }
 
   // ---------- open / close ----------
   async function open({ mode = 'screen', screenshot = null } = {}) {
     if (state.open) return;
     if (!host) build();
+    clearTimeout(removeTimer);
+    rootEl.classList.remove('leaving');
+    host.style.pointerEvents = '';
     state.mode = mode;
     state.screenshot = screenshot ? await bitmapFromDataUrl(screenshot) : null;
     state.bg = state.screenshot ? 'screen' : 'white';
@@ -306,6 +524,7 @@
     state.parts = [];
     state.pendingMarks = [];
     state.interim = '';
+    state.sound = false;
     state.previewOpen = false;
     state.open = true;
     document.documentElement.appendChild(host);
@@ -330,9 +549,17 @@
     window.removeEventListener('keyup', onKeyUp, true);
     for (const type of SHIELDED) window.removeEventListener(type, shield, true);
     window.removeEventListener('resize', onResize);
+    tipHide(true);
     closePreview();
     closeKeys();
-    host.remove();
+    // Fade out, then leave the page. The page gets its clicks back at once.
+    host.style.pointerEvents = 'none';
+    rootEl.classList.add('leaving');
+    clearTimeout(removeTimer);
+    removeTimer = setTimeout(() => {
+      host.remove();
+      rootEl.classList.remove('leaving');
+    }, exitMs());
     state.screenshot?.close?.();
     state.screenshot = null;
   }
@@ -381,8 +608,8 @@
     for (const [t] of TOOL_LIST) btn[t].setAttribute('aria-pressed', String(state.tool === t));
     for (const c of COLORS) btn['color-' + c.id].setAttribute('aria-pressed', String(state.color === c.value && state.tool !== 'eraser'));
     btn.bg.innerHTML = svgIcon(state.bg);
-    btn.bg.title = `Background: ${BG_LABEL[state.bg]} (G)`;
-    btn.bg.setAttribute('aria-label', btn.bg.title);
+    setTip(btn.bg, `Background: ${BG_LABEL[state.bg]}`, ['G']);
+    if (tipFor === btn.bg) tipShow(btn.bg);
     btn.keys.setAttribute('aria-pressed', String(state.keysOpen));
     btn.mic.classList.toggle('live', state.listening);
     btn.mic.setAttribute('aria-pressed', String(state.listening));
@@ -417,7 +644,7 @@
         name.textContent = label;
         const kbd = el('kbd');
         for (const k of keys) {
-          const cap = el('i');
+          const cap = el('i', 'cap');
           cap.textContent = k;
           kbd.append(cap);
         }
@@ -425,16 +652,25 @@
         keysEl.append(row);
       }
       keysEl.addEventListener('pointerdown', (e) => e.stopPropagation());
+      tipHide(true);
       rootEl.append(keysEl);
       status.classList.add('hidden');
     } else {
-      keysEl?.remove();
+      leave(keysEl);
       keysEl = null;
       status.classList.remove('hidden');
     }
     syncTray();
   }
   function closeKeys() { toggleKeys(false); }
+
+  // Plays the exit on a sheet, then removes it.
+  function leave(node) {
+    if (!node) return;
+    node.classList.add('out');
+    node.style.pointerEvents = 'none';
+    setTimeout(() => node.remove(), exitMs());
+  }
 
   function maybeShowKeysFirstTime() {
     if (!hasChrome || !chrome.storage?.local) return;
@@ -475,6 +711,7 @@
   }
 
   function setInking(on) {
+    if (on) tipHide(true);
     rootEl.classList.toggle('inking', on);
   }
 
@@ -625,7 +862,7 @@
         for (let y = y0; y <= y1; y += step) { ctx.moveTo(x0, y + 0.5); ctx.lineTo(x1, y + 0.5); }
         ctx.stroke();
       } else {
-        ctx.fillStyle = '#C4C6C2';
+        ctx.fillStyle = '#D6D7D3';
         ctx.beginPath();
         for (let x = x0; x <= x1; x += step)
           for (let y = y0; y <= y1; y += step) { ctx.moveTo(x + 1.2, y); ctx.arc(x, y, 1.2, 0, Math.PI * 2); }
@@ -790,7 +1027,7 @@
   function drawBadge(ctx, s, n, pos) {
     const r = BADGE_R;
     const { x, y } = pos;
-    const face = s.tool === 'highlighter' ? GRAPHITE : s.color;
+    const face = s.tool === 'highlighter' ? BADGE_INK : s.color;
     ctx.save();
     ctx.globalAlpha = 1;
     ctx.shadowColor = 'rgba(16,17,19,.32)';
@@ -849,19 +1086,25 @@
       state.interim = interim;
       renderStatus();
     };
+    // Level bars move only while the recognizer hears sound. These events come
+    // with speech recognition itself: no extra permission, no audio stream.
+    rec.onsoundstart = () => { if (state.recognition === rec) setSound(true); };
+    rec.onsoundend = () => { if (state.recognition === rec) setSound(false); };
     rec.onerror = (e) => {
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-        toast('Microphone is blocked for this site. Allow it in the address bar, or type in the review step.', true);
+        toast('Microphone is blocked for this site. Allow it in the address bar, or type in the review step.', 'error');
         state.listening = false;
+        state.sound = false;
         syncTray();
         renderStatus();
       } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
-        toast('Speech error: ' + e.error, true);
+        toast('Speech error: ' + e.error, 'error');
       }
     };
     rec.onend = () => {
       if (state.listening && state.recognition === rec) {
         // Chrome ends sessions after a pause. Keep going while the user wants it.
+        setSound(false);
         try { flushInterim(); state.finalizedUpTo = 0; rec.start(); } catch { state.listening = false; syncTray(); }
       }
     };
@@ -876,6 +1119,7 @@
     if (!state.recognition) return;
     const rec = state.recognition;
     state.listening = false;
+    state.sound = false;
     state.recognition = null;
     try { rec.stop(); } catch {}
     flushInterim();
@@ -945,16 +1189,20 @@
     return out.replace(/\s+([,.!?])/g, '$1').trim();
   }
 
+  function setSound(on) {
+    state.sound = on;
+    status?.classList.toggle('sound', state.listening && on);
+  }
+
   // The status line shows your words as they come in, and otherwise only
   // the next thing to do.
   function renderStatus() {
     if (!status) return;
+    status.classList.toggle('live', state.listening);
+    status.classList.toggle('sound', state.listening && state.sound);
     const nums = strokeIndex();
     const line = el('span');
     const hasWords = state.parts.some((p) => p.kind === 'text') || state.interim;
-    if (state.listening) {
-      line.append(el('span', 'dot'));
-    }
     if (hasWords) {
       for (const p of state.parts) {
         if (p.kind === 'text') { const t = p.text.trim(); line.append(document.createTextNode((/^[,.!?;:]/.test(t) ? '' : ' ') + t)); }
@@ -962,7 +1210,7 @@
           const { n, s } = nums.get(p.id);
           const ref = el('span', 'ref');
           ref.textContent = String(n);
-          ref.style.background = s.tool === 'highlighter' ? GRAPHITE : s.color;
+          ref.style.background = s.tool === 'highlighter' ? BADGE_INK : s.color;
           line.append(document.createTextNode(' '), ref);
         }
       }
@@ -980,7 +1228,7 @@
       else next.innerHTML = 'Press <b>↵</b> to review';
       line.append(next);
     }
-    status.replaceChildren(line);
+    statusLine.replaceChildren(line);
   }
 
   // ---------- keyboard ----------
@@ -1101,6 +1349,7 @@
     if (state.previewOpen) return;
     stopMic();
     closeKeys();
+    tipHide(true);
     state.previewOpen = true;
     scrim = el('div', 'scrim');
     const sheet = el('div', 'sheet');
@@ -1108,6 +1357,7 @@
     sheet.setAttribute('aria-label', 'Review drawing');
     previewCanvasWrap = el('div', 'imgwrap');
     const side = el('div', 'side');
+    const intro = el('div', 'intro');
     const title = el('div', 'title');
     title.textContent = 'Review';
     const hint = el('div', 'hint');
@@ -1118,7 +1368,8 @@
     previewText.placeholder = 'What should Claude do with this?';
     previewText.value = transcriptText();
     previewText.setAttribute('aria-label', 'Message to Claude');
-    const cropLabel = el('label');
+    intro.append(title, hint);
+    const cropLabel = el('label', 'crop');
     previewCrop = document.createElement('input');
     previewCrop.type = 'checkbox';
     previewCrop.checked = strokes().length > 0;
@@ -1138,7 +1389,7 @@
       copy.textContent = ok ? 'Copied' : 'Copy failed';
       copy.classList.toggle('copied', ok);
       copy.classList.toggle('failed', !ok);
-      toast(ok ? `Image copied. Paste it anywhere with ${MOD}V.` : "Couldn't copy the image. Try again, or use Send to Claude.", !ok);
+      toast(ok ? `Image copied. Paste it anywhere with ${MOD}V.` : "Couldn't copy the image. Try again, or use Send to Claude.", ok ? 'success' : 'error');
       clearTimeout(copy._reset);
       copy._reset = setTimeout(() => {
         copy.textContent = 'Copy image';
@@ -1146,11 +1397,11 @@
       }, 1800);
     });
     sendBtn = el('button', 'primary');
-    sendBtn.innerHTML = `Send to Claude <kbd>${MOD}↵</kbd>`;
+    sendBtn.innerHTML = `Send to Claude <kbd>${isMac ? '⌘↵' : 'Ctrl+↵'}</kbd>`;
     sendBtn.addEventListener('click', send);
     if (!hasChrome) sendBtn.title = 'Extension APIs unavailable in this page';
     row.append(back, copy, sendBtn);
-    side.append(title, hint, previewText, cropLabel, row);
+    side.append(intro, previewText, cropLabel, row);
     sheet.append(previewCanvasWrap, side);
     scrim.append(sheet);
     scrim.addEventListener('pointerdown', (e) => { if (e.target === scrim) closePreview(); });
@@ -1171,7 +1422,7 @@
   function closePreview() {
     if (!state.previewOpen) return;
     state.previewOpen = false;
-    scrim?.remove();
+    leave(scrim);
     scrim = null;
     tray.classList.remove('hidden');
     status.classList.remove('hidden');
@@ -1218,18 +1469,24 @@
   }
 
   // ---------- toasts ----------
-  let toastTimer = 0;
-  function toast(message, isError) {
+  let toastTimer = 0, toastOutTimer = 0;
+  // kind: 'success' (green dot), 'error' (red fill), or nothing for plain news.
+  function toast(message, kind) {
     toastEl.textContent = message;
-    toastEl.classList.toggle('error', !!isError);
-    toastEl.classList.remove('hidden');
+    toastEl.classList.toggle('error', kind === 'error');
+    toastEl.classList.toggle('success', kind === 'success');
+    toastEl.classList.remove('hidden', 'out');
     // Restart the entrance, and sit above the review sheet.
     toastEl.style.animation = 'none';
     void toastEl.offsetWidth;
     toastEl.style.animation = '';
     rootEl.append(toastEl);
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.add('hidden'), isError ? 5000 : 1800);
+    clearTimeout(toastOutTimer);
+    toastTimer = setTimeout(() => {
+      toastEl.classList.add('out');
+      toastOutTimer = setTimeout(() => toastEl.classList.add('hidden'), exitMs());
+    }, kind === 'error' ? 5000 : 1800);
   }
 
   function pageToast(message) {
@@ -1238,7 +1495,9 @@
     const r = h.attachShadow({ mode: 'closed' });
     const b = document.createElement('div');
     b.textContent = message;
-    b.style.cssText = 'font:500 13px/1.45 -apple-system,BlinkMacSystemFont,sans-serif;padding:9px 14px;border-radius:9px;background:#B42318;color:#fff;box-shadow:0 8px 24px rgba(16,17,19,.25);';
+    b.style.cssText = 'box-sizing:border-box;max-width:min(560px,calc(100vw - 32px));min-height:32px;padding:6px 14px;'
+      + 'font:500 13px/20px system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;border-radius:16px;'
+      + 'background:#B42318;color:#fff;box-shadow:0 0 0 1px rgba(16,17,19,.10),0 2px 4px rgba(16,17,19,.10),0 12px 32px rgba(16,17,19,.22);';
     r.append(b);
     document.documentElement.append(h);
     setTimeout(() => h.remove(), 6000);

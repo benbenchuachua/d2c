@@ -22,15 +22,38 @@
   --ink-2: #4B4F57;   /* secondary text, 8.3:1 on white */
   --ink-3: #6A6E76;   /* tertiary text, 5.2:1 on white */
   --rule: #E6E6E3;
+  --rule-2: #CFCFCB;  /* hover ring */
   --wash: #F6F6F4;
-  --swirl: #D9622B;   /* the logo's orange: logo and the chosen version only */
+  --swirl: #D9622B;   /* the logo's orange: logo, the chosen version, the gradient sweep */
   --swirl-wash: #FDF4EF;
   --red: #D93A3A; --blue: #2F5BD3; --green: #23845A;
   --out: cubic-bezier(.16, 1, .3, 1);
   --sans: "Schibsted Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  /* Gradient stops. Orange is the only full-strength hue; marker red, blue and green stay
+     at 25-50% alpha; nothing near violet. Each ring builds conic-gradient(from var(--a), ...)
+     on its own element, because a registered property only animates where it is used. */
+  --sweep: #D9622B00 0deg, #D9622B 50deg, #D93A3A80 95deg, #2F5BD340 170deg, #23845A55 240deg, #D9622B00 300deg;
+  --sweep-warm: #D9622B00 0deg, #D9622B 70deg, #D93A3A99 125deg, #D9622B 170deg, #D9622B00 250deg;
+  --sweep-shine: #D9622B00 0deg, #D9622B 55deg, #D93A3A80 95deg, #D9622B 135deg, #D9622B00 190deg, #D9622B00 200deg, #D9622B80 250deg, #D9622B00 300deg;
 }
+
+/* Gradient layer: three thin rings that turn slowly (video frame, chosen version, download
+   hover). --a is registered so it interpolates. The script adds .ap only where
+   CSS.registerProperty exists; without it, and under reduced motion, every ring holds
+   still at 200deg. Only the 1-1.5px rings repaint; the halo animates opacity alone. */
+@property --a { syntax: "<angle>"; initial-value: 200deg; inherits: false; }
+@keyframes turn { from { --a: 200deg; } to { --a: 560deg; } }
+@keyframes breathe { from { opacity: .1; } to { opacity: .2; } }
+.film::after, .choice::after, .get::before {
+  content: ""; position: absolute; pointer-events: none; border-radius: inherit;
+  --a: 200deg;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+
 * { box-sizing: border-box; }
-html { font: 16px/1.5 var(--sans); color: var(--ink); background: var(--white); -webkit-text-size-adjust: 100%; text-rendering: optimizeLegibility; }
+html { font: 16px/1.5 var(--sans); color: var(--ink); background: var(--white); -webkit-text-size-adjust: 100%; text-rendering: optimizeLegibility; accent-color: var(--swirl); }
 body { margin: 0; }
 ::selection { background: rgba(217, 98, 43, .18); }
 a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: #C4C5C1; transition: text-decoration-color .2s; }
@@ -43,62 +66,81 @@ a:hover { text-decoration-color: currentColor; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; letter-spacing: -.01em; text-decoration: none; }
 .brand img { width: 26px; height: 26px; }
 .top nav { display: flex; gap: 24px; font-size: 15px; color: var(--ink-2); }
-.top nav a { text-decoration: none; }
+.top nav a { text-decoration: none; transition: color .2s; }
 .top nav a:hover { color: var(--ink); }
 
 /* Product: video left, version picker right */
-.product { display: grid; grid-template-columns: minmax(0, 1fr) 392px; grid-template-areas: "film picker" "intro picker" "more picker"; grid-template-rows: auto auto 1fr; column-gap: 56px; align-items: start; padding-block: 16px 72px; }
-.film { grid-area: film; } .intro { grid-area: intro; margin-top: 28px; } .more { grid-area: more; } .picker { grid-area: picker; }
+.product { display: grid; grid-template-columns: minmax(0, 1fr) 392px; grid-template-areas: "film picker" "intro picker" "more picker"; grid-template-rows: auto auto 1fr; column-gap: 64px; align-items: start; padding-block: 16px 88px; }
+.film { grid-area: film; } .intro { grid-area: intro; margin-top: 32px; } .more { grid-area: more; } .picker { grid-area: picker; }
 
-.film { margin: 0; }
-.film video { display: block; width: 100%; aspect-ratio: 16 / 10; border-radius: 10px; background: var(--wash); box-shadow: 0 0 0 1px var(--rule); }
+/* A. Video frame: hairline, a 1px sweep travelling the edge (18s a turn), and a soft
+   halo of the same hues that sits a little low, like light under the frame. */
+.film { position: relative; isolation: isolate; margin: 0; border-radius: 10px; }
+.film video { display: block; width: 100%; aspect-ratio: 16 / 10; border-radius: inherit; background: var(--wash); box-shadow: 0 0 0 1px var(--rule); }
+.film::after { inset: -1px; padding: 1px; border-radius: 11px; z-index: 1; background: conic-gradient(from var(--a), var(--sweep)); }
+.film::before { content: ""; position: absolute; inset: 6% 3% -3%; z-index: -1; border-radius: inherit; background: conic-gradient(from 200deg, var(--sweep)); filter: blur(28px); opacity: .14; transform: translateY(14px); pointer-events: none; }
+
 .intro h1 { margin: 0; font-size: clamp(44px, 5.2vw, 64px); font-weight: 750; line-height: 1; letter-spacing: -.035em; }
-.intro .what { margin: 12px 0 0; max-width: 46ch; font-size: 19px; line-height: 1.45; color: var(--ink-2); text-wrap: pretty; }
-.said { margin: 22px 0 0; max-width: 60ch; font-size: 16px; color: var(--ink); }
+.intro .what { margin: 14px 0 0; max-width: 46ch; font-size: 19px; line-height: 1.45; color: var(--ink-2); text-wrap: pretty; }
+.said { margin: 24px 0 0; max-width: 60ch; font-size: 16px; color: var(--ink); text-wrap: pretty; }
 .said .who { color: var(--ink-3); }
 .mark { display: inline-grid; place-items: center; width: 19px; height: 19px; margin: 0 2px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; vertical-align: 1px; box-shadow: inset 0 -1.5px 0 rgba(0, 0, 0, .2); }
 .mark.r { background: var(--red); } .mark.b { background: var(--blue); } .mark.g { background: var(--green); }
-.facts { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 26px 0 0; padding: 18px 0 0; border-top: 1px solid var(--rule); list-style: none; font-size: 14.5px; color: var(--ink-2); }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 0; margin: 28px 0 0; padding: 18px 0 0; border-top: 1px solid var(--rule); list-style: none; font-size: 14.5px; color: var(--ink-2); }
+.facts li + li::before { content: ""; display: inline-block; width: 3px; height: 3px; margin: 0 12px; border-radius: 50%; background: #B9BAB6; vertical-align: middle; }
 
 /* Picker */
-.picker { position: sticky; top: 20px; }
-.picker h2 { margin: 2px 0 14px; font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--ink); }
-.choice { position: relative; display: block; padding: 18px 18px 18px 52px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--rule); cursor: pointer; transition: box-shadow .26s var(--out), background-color .26s var(--out); }
+.picker { position: sticky; top: 24px; }
+.picker h2 { margin: 0 0 16px; font-size: 22px; font-weight: 650; line-height: 1.2; letter-spacing: -.02em; color: var(--ink); }
+.choice { position: relative; isolation: isolate; display: block; padding: 18px 18px 18px 52px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--rule); cursor: pointer; transition: box-shadow .26s var(--out); }
 .choice + .choice { margin-top: 10px; }
-.choice:hover { box-shadow: inset 0 0 0 1px #CFCFCB; }
-.choice input { position: absolute; left: 18px; top: 21px; width: 20px; height: 20px; margin: 0; appearance: none; border-radius: 50%; box-shadow: inset 0 0 0 1.5px #B9BAB6; background: var(--white); transition: box-shadow .26s var(--out); cursor: pointer; }
+.choice:hover { box-shadow: inset 0 0 0 1px var(--rule-2); }
+.choice:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 3px; }
+.choice input { position: absolute; left: 18px; top: 22px; width: 20px; height: 20px; margin: 0; appearance: none; border-radius: 50%; box-shadow: inset 0 0 0 1.5px #B9BAB6; background: var(--white); transition: box-shadow .26s var(--out); cursor: pointer; }
 .choice input:checked { box-shadow: inset 0 0 0 6px var(--swirl); }
-.choice input:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
-.choice:has(input:checked) { background: var(--swirl-wash); box-shadow: inset 0 0 0 1.5px var(--swirl); }
+.choice input:focus-visible { outline: none; }
+/* B. Chosen version: a warm wash from the radio side and a 1.5px orange-weighted sweep
+   (12s a turn) over a half-strength orange ring, so the choice reads even where the sweep is thin. */
+.choice::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: radial-gradient(120% 140% at 0% 50%, #D9622B14, transparent 62%), #FFFCFA; opacity: 0; transition: opacity .26s var(--out); pointer-events: none; }
+.choice::after { inset: 0; padding: 1.5px; background: conic-gradient(from var(--a), var(--sweep-warm)); opacity: 0; transition: opacity .26s var(--out); }
+.choice:has(input:checked) { box-shadow: inset 0 0 0 1.5px rgba(217, 98, 43, .42); }
+.choice:has(input:checked)::before, .choice:has(input:checked)::after { opacity: 1; }
 .choice .name { display: block; font-size: 19px; font-weight: 650; letter-spacing: -.015em; line-height: 1.3; }
-.choice .meta { display: block; margin-top: 2px; font-size: 14.5px; color: var(--ink-2); }
+.choice .meta { display: block; margin-top: 3px; font-size: 14.5px; color: var(--ink-2); }
 .choice .has { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; }
-.choice .has span { padding: 3px 8px; border-radius: 6px; background: var(--wash); font-size: 13px; color: var(--ink-2); }
-.choice:has(input:checked) .has span { background: rgba(255, 255, 255, .8); }
+.choice .has span { padding: 3px 8px; border-radius: 6px; background: var(--wash); font-size: 13px; color: var(--ink-2); transition: background-color .26s var(--out), box-shadow .26s var(--out); }
+.choice:has(input:checked) .has span { background: rgba(255, 255, 255, .85); box-shadow: inset 0 0 0 1px rgba(217, 98, 43, .16); }
 
-.get { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 52px; margin-top: 16px; border-radius: 10px; background: var(--ink); color: var(--white); font-size: 16px; font-weight: 600; text-decoration: none; transition: background-color .2s, transform .2s var(--out); }
+/* C. Download: solid ink. On hover or keyboard focus an orange shine travels its edge
+   (3.5s a turn); at rest the ring is hidden and its animation paused. */
+.get { position: relative; display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 54px; margin-top: 18px; border-radius: 10px; background: var(--ink); color: var(--white); font-size: 16px; font-weight: 600; text-decoration: none; transition: background-color .2s, transform .2s var(--out); }
+.get::before { inset: 0; padding: 1.5px; background: conic-gradient(from var(--a), var(--sweep-shine)); opacity: 0; transition: opacity .3s var(--out); }
 .get:hover { background: #000; }
+.get:hover::before, .get:focus-visible::before { opacity: 1; }
 .get:active { transform: scale(.99); }
-.get svg { width: 18px; height: 18px; }
+.get svg { width: 18px; height: 18px; transition: transform .26s var(--out); }
+.get:hover svg { transform: translateY(1.5px); }
 .get .size { font-weight: 400; color: #A9ACB2; }
 .sub { margin: 10px 0 0; text-align: center; font-size: 13.5px; color: var(--ink-3); }
 
-.steps { margin: 26px 0 0; padding: 20px 0 0; border-top: 1px solid var(--rule); }
-.steps h3 { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
-.steps ol { margin: 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 8px; font-size: 14.5px; color: var(--ink-2); }
-.steps ol li { counter-increment: step; position: relative; padding-left: 22px; }
-.steps ol li::before { content: counter(step); position: absolute; left: 0; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.steps { margin: 28px 0 0; padding: 22px 0 0; border-top: 1px solid var(--rule); }
+.steps h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
+.steps ol { margin: 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 10px; font-size: 14.5px; color: var(--ink-2); }
+.steps ol li { counter-increment: step; position: relative; padding-left: 26px; }
+.steps ol li::before { content: counter(step); position: absolute; left: 0; top: 1px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; background: var(--wash); color: var(--ink-2); font-size: 12.5px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
 .steps b { color: var(--ink); font-weight: 600; }
 .steps[hidden] { display: none; }
 .steps.in { animation: settle .32s var(--out); }
 @keyframes settle { from { opacity: 0; transform: translateY(4px); filter: blur(2px); } }
-kbd { font: 600 12.5px/1 var(--sans); padding: 2px 5px; border-radius: 4px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--rule); color: var(--ink); }
+kbd { font: 600 12.5px/1 var(--sans); padding: 2px 5px; border-radius: 4px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--rule), inset 0 -1px 0 var(--rule); color: var(--ink); }
 .combo { white-space: nowrap; }
 code { font: 13px ui-monospace, Menlo, monospace; padding: 1px 4px; border-radius: 4px; background: var(--wash); color: var(--ink); }
 
 /* Footer */
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; padding-block: 22px 32px; border-top: 1px solid var(--rule); font-size: 13.5px; color: var(--ink-3); }
 footer nav { display: flex; gap: 20px; }
+footer nav a { text-decoration: none; transition: color .2s; }
+footer nav a:hover { color: var(--ink); text-decoration: underline; text-decoration-color: #C4C5C1; }
 
 /* Text pages (privacy) */
 .prose { max-width: 680px; padding-block: 24px 72px; }
@@ -108,23 +150,39 @@ footer nav { display: flex; gap: 20px; }
 .prose strong { color: var(--ink); }
 .prose ul { padding-left: 22px; }
 
+/* Motion runs only with @property support (.ap) and no reduced-motion preference.
+   .rest pauses a ring that has scrolled out of view. */
+@media (prefers-reduced-motion: no-preference) {
+  .ap .film::after { animation: turn 18s linear infinite; }
+  .ap .film::before { animation: breathe 9s ease-in-out infinite alternate; }
+  .ap .choice:has(input:checked)::after { animation: turn 12s linear infinite; }
+  .ap .get::before { animation: turn 3.5s linear infinite paused; }
+  .ap .get:hover::before, .ap .get:focus-visible::before { animation-play-state: running; }
+  .rest::after, .rest::before, .rest .choice::after { animation-play-state: paused !important; }
+}
+
 @media (max-width: 980px) {
-  .product { grid-template-columns: 1fr; grid-template-areas: "film" "intro" "picker" "more"; grid-template-rows: none; }
-  .picker { position: static; margin-top: 32px; }
+  .product { grid-template-columns: 1fr; grid-template-areas: "film" "intro" "picker" "more"; grid-template-rows: none; padding-bottom: 64px; }
+  .picker { position: static; margin-top: 36px; }
   .more { margin-top: 8px; }
 }
 @media (max-width: 560px) {
   .wrap { width: calc(100% - 32px); }
   .top { height: 60px; }
-  .intro { margin-top: 20px; }
+  .product { padding-top: 8px; }
+  .film::before { filter: blur(18px); transform: translateY(8px); }
+  .intro { margin-top: 22px; }
   .intro .what { font-size: 16.5px; }
-  .picker { margin-top: 24px; }
-  .picker h2 { margin-bottom: 10px; }
+  .picker { margin-top: 28px; }
+  .picker h2 { margin-bottom: 12px; font-size: 20px; }
   .choice { padding-block: 14px; }
   .choice input { top: 17px; }
   .choice .has { display: none; }
+  .facts { gap: 6px 18px; font-size: 14px; }
+  .facts li + li::before { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .steps.in { animation: none; }
-  .choice, .choice input, .get { transition: none; }
+  .choice, .choice input, .get, .get svg { transition: none; }
+  .get:hover svg { transform: none; }
 }

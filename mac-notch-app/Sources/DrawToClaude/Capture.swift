@@ -37,6 +37,8 @@ final class SpeechCapture {
     var onText: ((String) -> Void)?
     var onEnd: (() -> Void)?
     var onError: ((String) -> Void)?
+    /// RMS of each mic buffer, for the level bars. Same tap the recognizer reads.
+    var onLevel: ((Float) -> Void)?
 
     private let engine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -68,7 +70,7 @@ final class SpeechCapture {
 
         let input = engine.inputNode
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0), block: Self.tap(for: req))
+        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0), block: Self.tap(for: req, owner: self))
         engine.prepare()
         do { try engine.start() } catch {
             input.removeTap(onBus: 0)
@@ -122,8 +124,24 @@ final class SpeechCapture {
     }
 
     // Built outside the main actor: these run on audio / recognizer threads.
-    nonisolated private static func tap(for req: SFSpeechAudioBufferRecognitionRequest) -> AVAudioNodeTapBlock {
-        { buffer, _ in req.append(buffer) }
+    nonisolated private static func tap(for req: SFSpeechAudioBufferRecognitionRequest,
+                                        owner: SpeechCapture) -> AVAudioNodeTapBlock {
+        { [weak owner] buffer, _ in
+            req.append(buffer)
+            guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
+            let n = Int(buffer.frameLength)
+            var sum: Float = 0
+            for i in 0..<n { sum += samples[i] * samples[i] }
+            let rms = (sum / Float(n)).squareRoot()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { owner?.level(rms) }
+            }
+        }
+    }
+
+    fileprivate func level(_ rms: Float) {
+        guard active else { return }
+        onLevel?(rms)
     }
 
     nonisolated private static func handler(session: Int, owner: SpeechCapture) -> (SFSpeechRecognitionResult?, Error?) -> Void {

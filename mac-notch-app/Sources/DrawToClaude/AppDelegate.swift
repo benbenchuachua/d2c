@@ -17,14 +17,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         notch.onMarkup = { [weak self] in self?.startOverlay(.screen) }
         notch.onCanvas = { [weak self] in self?.startOverlay(.blank) }
         notch.onMenu = { [weak self] in self?.statusItem.button?.performClick(nil) }
-        overlay.onStatus = { [weak self] message in self?.notch.flash(message) }
 
+        // Test modes return before the overlay controller (and its audio
+        // engine) exists: no capture, no mic, no speech, no hotkeys.
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--selftest"), i + 1 < args.count {
             let notch = self.notch!
             Task { await SelfTest.run(outDir: args[i + 1], notch: notch) }
             return
         }
+        if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
+            let notch = self.notch!
+            Task { await SelfTest.renderViews(outDir: args[i + 1], notch: notch) }
+            return
+        }
+
+        overlay.onStatus = { [weak self] message in self?.notch.flash(message) }
 
         setUpStatusItem()
 

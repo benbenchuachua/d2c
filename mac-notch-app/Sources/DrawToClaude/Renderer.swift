@@ -26,7 +26,7 @@ enum Renderer {
             while y <= size.height { ctx.move(to: CGPoint(x: 0, y: y + 0.5)); ctx.addLine(to: CGPoint(x: size.width, y: y + 0.5)); y += step }
             ctx.strokePath()
         case .dots:
-            ctx.setFillColor(NSColor(srgbRed: 0.769, green: 0.776, blue: 0.761, alpha: 1).cgColor)
+            ctx.setFillColor(Palette.dots.cgColor)
             // One path, one fill: thousands of separate fills are slow.
             let dots = CGMutablePath()
             var x: CGFloat = 0

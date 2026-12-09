@@ -16,10 +16,10 @@ final class NotchController: ObservableObject {
     @Published private(set) var hoverLabel: String?
 
     private(set) var notchSize = CGSize(width: 180, height: 24)
-    let expandedWidth: CGFloat = 300
+    let expandedWidth: CGFloat = 320
     var expandedHeight: CGFloat { notchSize.height + Self.dropHeight }
-    /// Gap + capsule + gap + caption + breathing room for the shadow.
-    static let dropHeight: CGFloat = 8 + 48 + 8 + 44 + 14
+    /// Gap + capsule + gap + caption (two lines of 13pt) + room for the shadow.
+    static let dropHeight: CGFloat = 8 + 48 + 8 + 50 + 18
 
     var onMarkup: () -> Void = {}
     var onCanvas: () -> Void = {}
@@ -188,19 +188,12 @@ final class NotchController: ObservableObject {
 
 // MARK: - View
 
-private enum Island {
-    static let graphite = Color(nsColor: Palette.graphite)
-    static let aluminium = Color(nsColor: Palette.aluminium)
-    static let board = Color(nsColor: Palette.board)
-    static let ease = Animation.spring(response: 0.34, dampingFraction: 0.78)
-}
-
 struct NotchView: View {
     @ObservedObject var controller: NotchController
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let c = controller
-        let caption = c.message ?? c.hoverLabel
         VStack(spacing: 8) {
             // Invisible over the hardware notch; a small pill on Macs without one.
             UnevenRoundedRectangle(bottomLeadingRadius: 10, bottomTrailingRadius: 10, style: .continuous)
@@ -209,30 +202,36 @@ struct NotchView: View {
 
             if c.expanded {
                 IslandCapsule(controller: c)
-                    .transition(.asymmetric(
+                    .transition(reduceMotion ? .opacity : .asymmetric(
                         insertion: .scale(scale: 0.55, anchor: .top).combined(with: .opacity),
-                        removal: .scale(scale: 0.8, anchor: .top).combined(with: .opacity)))
+                        removal: .scale(scale: 0.9, anchor: .top).combined(with: .opacity)))
 
-                if let caption {
-                    Text(caption)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Island.board)
+                if let message = c.message {
+                    // A status line: the same toast as in the overlay.
+                    Text(message)
+                        .font(Ledge.label)
+                        .foregroundStyle(Ledge.onGraphite)
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 11).padding(.vertical, 5)
-                        .background(Island.graphite.opacity(0.94),
-                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .padding(.horizontal, 14).padding(.vertical, 7)
+                        .ledgeFloat(RoundedRectangle(cornerRadius: 16, style: .continuous), fill: Ledge.graphite)
+                        .graphiteEdge(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .frame(maxWidth: c.expandedWidth - 16)
-                        .id(caption)
-                        .transition(.opacity.combined(with: .offset(y: -4)))
+                        .id(message)
+                        .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : -4)))
+                } else if let label = c.hoverLabel {
+                    // The hovered button's name: the same tooltip as on the tray.
+                    TipBubble(tip: .init(id: label, label: label, keys: IslandCapsule.keys[label] ?? []))
+                        .id(label)
+                        .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : -2)))
                 }
             }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .animation(Island.ease, value: c.expanded)
-        .animation(.easeOut(duration: 0.14), value: caption)
+        .animation(c.expanded ? Ledge.spring(reduceMotion) : Ledge.exit(reduceMotion), value: c.expanded)
+        .animation(reduceMotion ? Ledge.fade : .easeOut(duration: 0.14), value: c.message ?? c.hoverLabel)
         .environment(\.colorScheme, .dark)
     }
 }
@@ -240,22 +239,22 @@ struct NotchView: View {
 /// The capsule: two round draw buttons, then the small round utilities.
 private struct IslandCapsule: View {
     @ObservedObject var controller: NotchController
+    static let keys = ["Draw on screen": ["⌃", "⌥", "D"], "Blank board": ["⌃", "⌥", "B"]]
 
     var body: some View {
         HStack(spacing: 6) {
-            RoundButton(symbol: "pencil.and.scribble", label: "Draw on screen  ⌃⌥D", primary: true,
+            RoundButton(symbol: "pencil.and.scribble", label: "Draw on screen", primary: true,
                         controller: controller, action: controller.onMarkup)
-            RoundButton(symbol: "square.and.pencil", label: "Blank board  ⌃⌥B", primary: true,
+            RoundButton(symbol: "square.and.pencil", label: "Blank board", primary: true,
                         controller: controller, action: controller.onCanvas)
-            Circle().fill(Color.white.opacity(0.16)).frame(width: 4, height: 4).padding(.horizontal, 4)
+            Rectangle().fill(Color.white.opacity(0.10)).frame(width: 1, height: 20).padding(.horizontal, 4)
             RoundButton(symbol: "gearshape", label: "Settings", controller: controller, action: controller.onMenu)
             RoundButton(symbol: "chevron.up", label: "Hide", controller: controller, action: controller.hide)
             RoundButton(symbol: "power", label: "Quit D2C", controller: controller, action: controller.onQuit)
         }
         .padding(6)
-        .background(Island.graphite, in: SwiftUI.Capsule())
-        .overlay(SwiftUI.Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
-        .shadow(color: .black.opacity(0.28), radius: 10, y: 6)
+        .ledgeFloat(SwiftUI.Capsule(), fill: Ledge.graphite)
+        .graphiteEdge(SwiftUI.Capsule())
     }
 }
 
@@ -271,18 +270,16 @@ private struct RoundButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: primary ? 15 : 13, weight: .medium))
-                .foregroundStyle(primary ? Island.graphite : (hot ? Island.board : Island.aluminium))
+                .foregroundStyle(primary ? Ledge.graphite : (hot ? Ledge.onGraphite : Ledge.iconIdle))
                 .frame(width: 36, height: 36)
                 .background(Circle().fill(
-                    primary ? Island.board.opacity(hot ? 1 : 0.9)
-                        : Color.white.opacity(hot ? 0.14 : 0.06)))
-                .scaleEffect(hot ? 1.06 : 1)
+                    primary ? Ledge.board.opacity(hot ? 1 : 0.9)
+                        : hot ? Ledge.fillSelected : Color.white.opacity(0.06)))
                 .contentShape(Circle())
         }
         .buttonStyle(PressStyle())
         .onHover { controller.hover(label, $0) }
-        .animation(.easeOut(duration: 0.12), value: hot)
-        .help(label)
+        .animation(Ledge.ease, value: hot)
         .accessibilityLabel(label)
     }
 }
@@ -290,7 +287,8 @@ private struct RoundButton: View {
 private struct PressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.92 : 1)
-            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .brightness(configuration.isPressed ? -0.06 : 0)
+            .animation(Ledge.ease, value: configuration.isPressed)
     }
 }

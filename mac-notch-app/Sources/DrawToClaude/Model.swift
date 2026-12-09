@@ -36,14 +36,36 @@ enum Palette {
         NSColor(srgbRed: 0.110, green: 0.125, blue: 0.141, alpha: 1)  // black  #1C2024
     ]
     static let names = ["red", "blue", "green", "black"]
-    /// The tray.
+    /// Face of a highlighter stroke's badge. Badges are in the image Claude
+    /// receives, so this stays put when the overlay chrome changes (see Ledge).
     static let graphite = NSColor(srgbRed: 0.169, green: 0.176, blue: 0.192, alpha: 1) // #2B2D31
-    /// Text on the tray.
-    static let aluminium = NSColor(srgbRed: 0.788, green: 0.800, blue: 0.820, alpha: 1) // #C9CCD1
-    /// Whiteboard white, for sheets and the blank canvas.
+    /// Whiteboard white, for the blank board.
     static let board = NSColor(srgbRed: 0.984, green: 0.984, blue: 0.976, alpha: 1) // #FBFBF9
-    /// Accent with enough contrast for white text (about 5:1).
-    static let accent = NSColor(srgbRed: 0.690, green: 0.314, blue: 0.173, alpha: 1)
+    /// Dot grid on the blank board.
+    static let dots = NSColor(srgbRed: 0.839, green: 0.843, blue: 0.827, alpha: 1) // #D6D7D3
+}
+
+/// Mic level for the listening bars, fed from the speech tap's RMS. Kept out
+/// of DrawingModel so 40 updates a second redraw only the bars.
+@MainActor
+final class LevelMeter: ObservableObject {
+    /// Newest first: the bars read a short history so they ripple.
+    @Published private(set) var history: [Double] = [0, 0, 0, 0]
+    private var smooth = 0.0
+
+    func feed(rms: Float) {
+        let db = 20 * log10(Double(max(rms, 0.000_001)))
+        let x = max(0, min(1, (db + 52) / 38)) // about -52 dB (room) to -14 dB (close voice)
+        smooth += (x - smooth) * (x > smooth ? 0.55 : 0.2) // quick to rise, slow to fall
+        history = [smooth] + history.prefix(3)
+    }
+
+    func set(_ levels: [Double]) { history = levels }
+
+    func reset() {
+        smooth = 0
+        if history != [0, 0, 0, 0] { history = [0, 0, 0, 0] }
+    }
 }
 
 struct InkPoint {
@@ -83,6 +105,7 @@ final class DrawingModel: ObservableObject {
 
     // Speech
     @Published var listening = false
+    let meter = LevelMeter()
     @Published private(set) var parts: [TranscriptPart] = []
     @Published private(set) var liveText = ""
     private var pendingMarks: [(id: Int, offset: Int)] = []
@@ -137,6 +160,7 @@ final class DrawingModel: ObservableObject {
         liveText = ""
         pendingMarks = []
         listening = false
+        meter.reset()
         previewOpen = false
         draftText = ""
         previewImage = nil

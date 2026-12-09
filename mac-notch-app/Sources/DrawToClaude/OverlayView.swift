@@ -11,26 +11,22 @@ struct OverlayActions {
     var toggleKeys: () -> Void = {}
 }
 
-/// Whiteboard Tray: every control sits in one graphite tray on the bottom
-/// edge. One text size (13pt); weight carries rank.
-private enum Ink {
-    static let accent = Color(nsColor: Palette.accent)
-    static let accentPressed = Color(red: 0.604, green: 0.271, blue: 0.141) // #9A4524
-    static let graphite = Color(nsColor: Palette.graphite)
-    static let aluminium = Color(nsColor: Palette.aluminium)
-    static let board = Color(nsColor: Palette.board)
-    static let ink = Color(red: 0.110, green: 0.125, blue: 0.141)          // #1C2024
-    static let muted = Color(red: 0.420, green: 0.431, blue: 0.459)        // #6B6E75
-    static let hairline = Color(red: 0.847, green: 0.851, blue: 0.839)     // #D8D9D6
-    static let success = Color(nsColor: Palette.colors[2])
-    static let error = Color(red: 0.706, green: 0.137, blue: 0.094)        // #B42318
-    static let ease = Animation.timingCurve(0.16, 1, 0.3, 1, duration: 0.26)
-    static let font = Font.system(size: 13)
+/// View-local flags. SwiftUI's @State is a macro the Command Line Tools
+/// can't expand, so small observable objects stand in for it.
+final class Flags: ObservableObject {
+    @Published var on = false
+    @Published var tray = false
+    @Published var pill = false
 }
 
+/// Ledge: every control sits on one floating graphite bar at the bottom,
+/// with a quiet status pill above it. Tokens live in Ledge.swift.
 struct OverlayView: View {
     @ObservedObject var model: DrawingModel
     let actions: OverlayActions
+    @StateObject private var tips = TipCenter()
+    @StateObject private var entrance = Flags()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -38,55 +34,75 @@ struct OverlayView: View {
             CanvasRepresentable(model: model)
             // A thin frame so you can tell the overlay is up.
             Rectangle()
-                .strokeBorder(Ink.graphite.opacity(0.42), lineWidth: 3)
+                .strokeBorder(Ledge.graphite.opacity(0.42), lineWidth: 3)
                 .overlay(Rectangle().strokeBorder(Color.white.opacity(0.55), lineWidth: 1))
                 .allowsHitTesting(false)
 
-            VStack(spacing: 12) {
+            VStack(spacing: 10) {
                 Spacer()
-                if model.keysOpen {
-                    KeysSheet()
-                        .transition(.opacity.combined(with: .offset(y: 8)))
-                } else {
-                    StatusLine(model: model)
-                        .opacity(model.inking ? 0.55 : 1)
-                        .offset(y: model.inking ? 6 : 0)
+                if let toast = model.toast {
+                    ToastView(text: toast, error: model.toastIsError)
+                        .id(toast)
+                        .transition(sheetTransition)
                 }
-                Tray(model: model, actions: actions)
+                Group {
+                    if model.keysOpen {
+                        KeysSheet()
+                            .transition(sheetTransition)
+                    } else {
+                        StatusPill(model: model, reduceMotion: reduceMotion)
+                            .opacity(model.inking ? 0.55 : 1)
+                            .animation(inkAnimation, value: model.inking)
+                            .transition(.opacity)
+                    }
+                }
+                .opacity(entrance.pill ? 1 : 0)
+                .offset(y: entrance.pill || reduceMotion ? 0 : 16)
+                Tray(model: model, actions: actions, tips: tips)
                     .opacity(model.inking ? 0.16 : 1)
-                    .offset(y: model.inking ? 12 : 0)
+                    .offset(y: model.inking && !reduceMotion ? 12 : 0)
                     .allowsHitTesting(!model.inking)
+                    .animation(inkAnimation, value: model.inking)
+                    .opacity(entrance.tray ? 1 : 0)
+                    .offset(y: entrance.tray || reduceMotion ? 0 : 16)
             }
-            .padding(.bottom, 18)
-            .animation(Ink.ease, value: model.inking)
-            .animation(Ink.ease, value: model.keysOpen)
+            .padding(.bottom, 20)
+            .animation(model.keysOpen ? Ledge.spring(reduceMotion) : Ledge.exit(reduceMotion), value: model.keysOpen)
+            .animation(model.toast != nil ? Ledge.spring(reduceMotion) : Ledge.exit(reduceMotion), value: model.toast)
             .opacity(model.previewOpen ? 0 : 1)
-
-            if let toast = model.toast {
-                VStack {
-                    Spacer()
-                    Text(toast)
-                        .font(Ink.font.weight(.medium))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 13).padding(.vertical, 8)
-                        .background(model.toastIsError ? Ink.error : Ink.graphite,
-                                    in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .shadow(color: .black.opacity(0.25), radius: 12, y: 8)
-                        .padding(.bottom, 128)
-                }
-                .allowsHitTesting(false)
-                .transition(.opacity.combined(with: .offset(y: 8)))
-            }
+            .animation(Ledge.ease(reduceMotion), value: model.previewOpen)
 
             if model.previewOpen {
+                Ledge.backdrop
+                    .ignoresSafeArea()
+                    .onTapGesture(perform: actions.closePreview)
+                    .transition(.opacity.animation(reduceMotion ? Ledge.fade : .easeOut(duration: 0.2)))
                 PreviewSheet(model: model, actions: actions)
-                    .transition(.opacity)
+                    .transition(sheetTransition)
             }
         }
-        .animation(Ink.ease, value: model.toast)
-        .animation(.easeOut(duration: 0.18), value: model.previewOpen)
+        .animation(model.previewOpen ? Ledge.spring(reduceMotion) : Ledge.exit(reduceMotion), value: model.previewOpen)
         .ignoresSafeArea()
         .environment(\.colorScheme, .light)
+        .onChange(of: model.inking) { _, inking in tips.suppressed = inking }
+        .onAppear {
+            withAnimation(Ledge.spring(reduceMotion)) { entrance.tray = true }
+            withAnimation(Ledge.spring(reduceMotion).delay(0.04)) { entrance.pill = true }
+        }
+    }
+
+    /// Down fast and out of the way; back up on the spring.
+    private var inkAnimation: Animation {
+        if reduceMotion { return Ledge.fade }
+        return model.inking ? .easeOut(duration: 0.16) : Ledge.spring
+    }
+
+    /// Sheets: scale .98 to 1, rise 8, fade. Reduced motion: fade only.
+    private var sheetTransition: AnyTransition {
+        reduceMotion ? .opacity
+            : .asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.98, anchor: .bottom))
+                            .combined(with: .offset(y: 8)),
+                          removal: .opacity)
     }
 
     @ViewBuilder private var backgroundLayer: some View {
@@ -102,63 +118,86 @@ struct OverlayView: View {
 
 // MARK: - Tray
 
-private struct Tray: View {
+struct Tray: View {
     @ObservedObject var model: DrawingModel
     let actions: OverlayActions
+    @ObservedObject var tips: TipCenter
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
 
     var body: some View {
-        HStack(spacing: 2) {
-            HStack(alignment: .bottom, spacing: 4) {
+        HStack(spacing: 0) {
+            HStack(spacing: 2) {
                 ForEach(0..<Palette.colors.count, id: \.self) { i in marker(i) }
             }
-            .frame(height: 50, alignment: .bottom)
-            .padding(.bottom, 14)
+            .padding(.horizontal, 2)
             separator
-            tool(.pen, "pencil", "Pen (P)")
-            tool(.highlighter, "highlighter", "Highlighter (H)")
-            tool(.arrow, "arrow.up.right", "Arrow (A)")
-            tool(.rect, "rectangle", "Box (B)")
-            tool(.eraser, "eraser", "Eraser (E)")
-            separator
-            icon(model.listening ? "mic.fill" : "mic", model.listening ? "Stop listening (M)" : "Talk while you draw (hold Space, or M)",
-                 pressed: model.listening, live: model.listening, action: actions.toggleMic)
-            icon(backgroundSymbol, "Background: \(model.background.label) (G)") { model.cycleBackground() }
-            icon("keyboard", "Shortcuts (?)", pressed: model.keysOpen, action: actions.toggleKeys)
-            // Leaving should never be a guess: the close button says its key.
-            Button(action: actions.cancel) {
-                HStack(spacing: 6) {
-                    Image(systemName: "xmark").font(.system(size: 13, weight: .medium))
-                    Text("Esc")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Ink.board)
-                        .padding(.horizontal, 5)
-                        .frame(height: 18)
-                        .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                }
-                .padding(.horizontal, 8)
+            HStack(spacing: 2) {
+                tool(.pen, "pencil", "Pen", "P")
+                tool(.highlighter, "highlighter", "Highlighter", "H")
+                tool(.arrow, "arrow.up.right", "Arrow", "A")
+                tool(.rect, "rectangle", "Box", "B")
+                tool(.eraser, "eraser", "Eraser", "E")
             }
-            .buttonStyle(TrayIconStyle(pressed: false, wide: true))
-            .help("Close D2C (Esc)")
-            .accessibilityLabel("Close D2C")
-            Button(action: actions.done) {
+            separator
+            HStack(spacing: 2) {
+                icon(model.listening ? "mic.fill" : "mic",
+                     .init(id: "mic", label: model.listening ? "Stop talking" : "Talk",
+                           keys: [model.listening ? "M" : "Space"]),
+                     selected: model.listening, live: model.listening, action: actions.toggleMic)
+                icon(backgroundSymbol, .init(id: "bg", label: "Background: \(model.background.label)", keys: ["G"])) {
+                    model.cycleBackground()
+                }
+                icon("keyboard", .init(id: "keys", label: "Shortcuts", keys: ["?"]),
+                     selected: model.keysOpen, action: actions.toggleKeys)
+                // Leaving should never be a guess: the close button says its key.
+                Button {
+                    tips.dismiss()
+                    actions.cancel()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "xmark").font(.system(size: 13, weight: .medium))
+                        Keycap(key: "Esc")
+                    }
+                    .padding(.leading, 10).padding(.trailing, 7)
+                }
+                .buttonStyle(TrayIconStyle(wide: true))
+                .trayTip(.init(id: "close", label: "Close D2C"), tips)
+            }
+            Button {
+                tips.dismiss()
+                actions.done()
+            } label: {
                 HStack(spacing: 6) {
-                    Text("Review").fontWeight(.semibold)
+                    Text("Review")
                     Text("↵").opacity(0.75)
                 }
             }
             .buttonStyle(TrayPrimaryStyle())
-            .padding(.leading, 6)
-            .help("Review and send (Return)")
+            .padding(.leading, 8)
+            .trayTip(.init(id: "review", label: "Review", keys: ["↵"]), tips)
         }
-        .padding(.leading, 10).padding(.trailing, 7)
-        .frame(height: 50)
-        .background(Ink.graphite, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous)
-            .strokeBorder(Color.white.opacity(0.07), lineWidth: 1).mask(alignment: .top) { Rectangle().frame(height: 2) })
-        .shadow(color: Color(red: 0.063, green: 0.067, blue: 0.075).opacity(0.22), radius: 14, y: 10)
-        .shadow(color: Color(red: 0.063, green: 0.067, blue: 0.075).opacity(0.18), radius: 3, y: 2)
-        .font(Ink.font)
-        .foregroundStyle(Ink.aluminium)
+        .padding(8)
+        .frame(height: 52)
+        .ledgeFloat(shape, fill: Ledge.graphite.opacity(reduceTransparency ? 1 : 0.96))
+        .graphiteEdge(shape)
+        .font(Ledge.body)
+        .foregroundStyle(Ledge.iconIdle)
+        .overlayPreferenceValue(TipAnchors.self) { anchors in
+            GeometryReader { proxy in
+                if let tip = tips.tip, let anchor = anchors[tip.id] {
+                    let r = proxy[anchor]
+                    TipBubble(tip: tip)
+                        .position(x: r.midX, y: -10 - TipBubble.height / 2)
+                        .id(tip.id)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 2)))
+                }
+            }
+            .allowsHitTesting(false)
+            .animation(reduceMotion ? Ledge.fade : .easeOut(duration: 0.14), value: tips.tip)
+        }
     }
 
     private var backgroundSymbol: String {
@@ -171,149 +210,249 @@ private struct Tray: View {
     }
 
     private var separator: some View {
-        Rectangle().fill(Color.white.opacity(0.13)).frame(width: 1, height: 24).padding(.horizontal, 7)
+        Rectangle().fill(Color.white.opacity(0.10)).frame(width: 1, height: 20).padding(.horizontal, 6)
     }
 
-    /// The chosen marker lifts out of its slot.
+    /// Marker pens on the ledge. The chosen one lifts, with a small dot under
+    /// it like the Dock's "this one".
     private func marker(_ i: Int) -> some View {
         let selected = model.colorIndex == i && model.tool != .eraser
+        let pen = UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 3,
+                                         bottomTrailingRadius: 3, topTrailingRadius: 4, style: .continuous)
+        let name = Palette.names[i].capitalized
         return Button {
+            tips.dismiss()
             model.colorIndex = i
             if model.tool == .eraser { model.tool = .pen }
         } label: {
-            RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                .fill(Color(nsColor: Palette.colors[i]))
-                .overlay(alignment: .bottom) {
-                    Rectangle().fill(Color.black.opacity(0.18)).frame(height: 5)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 3.5, style: .continuous))
-                .frame(width: 12, height: 26)
-                .background {
-                    if selected {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .strokeBorder(Ink.board, lineWidth: 1.5)
-                            .padding(-3.5)
-                    }
-                }
-                .offset(y: selected ? -8 : 0)
-                .frame(width: 22, height: 36, alignment: .bottom)
-                .contentShape(Rectangle())
+            ZStack {
+                pen.fill(Color(nsColor: Palette.colors[i]))
+                    .overlay(alignment: .bottom) { Rectangle().fill(Color.black.opacity(0.2)).frame(height: 6) }
+                    .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.2)).frame(height: 1) }
+                    .overlay { if !selected { Color.black.opacity(0.1) } } // brightness 90%
+                    .clipShape(pen)
+                    .overlay { if i == 3 { pen.strokeBorder(Color.white.opacity(0.18), lineWidth: 1) } }
+                    .frame(width: 14, height: 28)
+                    .offset(y: selected ? -6 : 3)
+                Circle()
+                    .fill(Ledge.onGraphite)
+                    .frame(width: 4, height: 4)
+                    .offset(y: 14 + 5)
+                    .opacity(selected ? 1 : 0)
+                    .scaleEffect(selected || reduceMotion ? 1 : 0.4)
+            }
+            .frame(width: 22, height: 36)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .animation(Ink.ease, value: selected)
-        .help("\(Palette.names[i].capitalized) marker (\(i + 1))")
-        .accessibilityLabel("\(Palette.names[i].capitalized) marker")
+        .animation(Ledge.spring(reduceMotion), value: selected)
+        .trayTip(.init(id: "marker\(i)", label: "\(name) marker", keys: ["\(i + 1)"]), tips)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func tool(_ t: Tool, _ symbol: String, _ help: String) -> some View {
-        icon(symbol, help, pressed: model.tool == t) { model.tool = t }
+    private func tool(_ t: Tool, _ symbol: String, _ label: String, _ key: String) -> some View {
+        icon(symbol, .init(id: t.rawValue, label: label, keys: [key]), selected: model.tool == t) { model.tool = t }
     }
 
-    private func icon(_ symbol: String, _ help: String, pressed: Bool = false, live: Bool = false,
+    private func icon(_ symbol: String, _ tip: TipCenter.Tip, selected: Bool = false, live: Bool = false,
                       action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            tips.dismiss()
+            action()
+        } label: {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .regular))
                 .frame(width: 18, height: 18)
         }
-        .buttonStyle(TrayIconStyle(pressed: pressed, live: live))
-        .help(help)
-        .accessibilityLabel(help)
-        .accessibilityAddTraits(pressed ? .isSelected : [])
+        .buttonStyle(TrayIconStyle(selected: selected, live: live))
+        .trayTip(tip, tips)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
-private struct TrayIconStyle: ButtonStyle {
-    var pressed: Bool
-    var live: Bool = false
-    var wide: Bool = false
+/// 36pt icon button on graphite: hover 8%, selected 13%, pressed 18%.
+struct TrayIconStyle: ButtonStyle {
+    var selected = false
+    var live = false
+    var wide = false
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(live || pressed ? Color.white : Ink.aluminium)
-            .frame(minWidth: 34, maxWidth: wide ? nil : 34, minHeight: 34, maxHeight: 34)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(
-                    live ? Ink.accent
-                        : pressed ? Color.white.opacity(0.14)
-                        : configuration.isPressed ? Color.white.opacity(0.08) : Color.clear)
-            )
-            .contentShape(Rectangle())
+        TrayIconBody(configuration: configuration, selected: selected, live: live, wide: wide)
     }
 }
 
-private struct TrayPrimaryStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(.white)
-            .padding(.horizontal, 12)
-            .frame(height: 34)
-            .background(configuration.isPressed ? Ink.accentPressed : Ink.accent,
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .contentShape(Rectangle())
-    }
-}
-
-// MARK: - Status line
-
-/// Your words as they come in, otherwise only the next thing to do.
-private struct StatusLine: View {
-    @ObservedObject var model: DrawingModel
+private struct TrayIconBody: View {
+    let configuration: ButtonStyle.Configuration
+    let selected: Bool
+    let live: Bool
+    let wide: Bool
+    @StateObject private var hover = Flags()
 
     var body: some View {
-        content
-            .font(Ink.font)
-            .foregroundStyle(Ink.ink)
+        let pressed = configuration.isPressed
+        let hovered = hover.on
+        let fill: Color = live ? (pressed ? Ledge.accentPressed : hovered ? Ledge.accentHover : Ledge.accent)
+            : pressed ? Ledge.fillPressed
+            : selected ? Ledge.fillSelected
+            : hovered ? Ledge.fillHover : .clear
+        configuration.label
+            .foregroundStyle(live ? Color.white : (selected || hovered ? Ledge.onGraphite : Ledge.iconIdle))
+            .frame(minWidth: 36, maxWidth: wide ? nil : 36, minHeight: 36, maxHeight: 36)
+            .background(fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(Rectangle())
+            .onHover { hover.on = $0 }
+            .animation(Ledge.ease, value: hover.on)
+            .animation(Ledge.ease, value: selected)
+            .animation(Ledge.ease, value: live)
+    }
+}
+
+/// The one prominent action on the tray.
+private struct TrayPrimaryStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        AccentBody(configuration: configuration, height: 36)
+    }
+}
+
+private struct AccentBody: View {
+    let configuration: ButtonStyle.Configuration
+    let height: CGFloat
+    @StateObject private var hover = Flags()
+
+    var body: some View {
+        configuration.label
+            .font(Ledge.strong)
             .lineLimit(1)
-            .truncationMode(.head)
-            .padding(.horizontal, 12).padding(.vertical, 7)
-            .frame(maxWidth: 720)
-            .fixedSize(horizontal: true, vertical: false)
-            .background(Ink.board.opacity(0.96), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Ink.graphite.opacity(0.12)))
-            .shadow(color: .black.opacity(0.1), radius: 7, y: 4)
-            .allowsHitTesting(false)
+            .fixedSize()
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .frame(height: height)
+            .background(configuration.isPressed ? Ledge.accentPressed : hover.on ? Ledge.accentHover : Ledge.accent,
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(Rectangle())
+            .onHover { hover.on = $0 }
+            .animation(Ledge.ease, value: hover.on)
+    }
+}
+
+// MARK: - Status pill
+
+/// Your words as they come in, otherwise only the next thing to do.
+struct StatusPill: View {
+    @ObservedObject var model: DrawingModel
+    var reduceMotion = false
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if model.listening {
+                HStack(spacing: 6) {
+                    Circle().fill(Ledge.brand).frame(width: 6, height: 6)
+                    LevelBars(meter: model.meter, still: reduceMotion)
+                }
+                .transition(.opacity)
+            } else {
+                Circle().fill(Ledge.idleDot).frame(width: 6, height: 6)
+                    .transition(.opacity)
+            }
+            content
+                .font(Ledge.body)
+                .foregroundStyle(Ledge.ink)
+                .lineLimit(1)
+                .truncationMode(.head)
+        }
+        .animation(Ledge.ease(reduceMotion), value: model.listening)
+        .padding(.leading, 12).padding(.trailing, 14)
+        .frame(height: 32)
+        .frame(maxWidth: 720)
+        .fixedSize(horizontal: true, vertical: false)
+        .ledgeFloat(Capsule(), fill: Ledge.board.opacity(reduceTransparency ? 1 : 0.96))
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
     }
 
     private var content: Text {
-        var t = Text("")
-        if model.listening {
-            t = Text(Image(systemName: "circle.fill")).font(.system(size: 7)).foregroundColor(Ink.accent) + Text("  ")
-        }
         guard model.hasWords else {
-            if model.listening { return t + Text("Listening. Talk while you draw.").foregroundColor(Ink.muted) }
+            if model.listening { return Text("Listening. Talk while you draw.").foregroundColor(Ledge.muted) }
             if model.strokes.isEmpty {
-                return t + Text("Hold ").foregroundColor(Ink.muted) + Text("Space").fontWeight(.semibold)
-                    + Text(" to talk while you draw").foregroundColor(Ink.muted)
+                return Text("Hold ").foregroundColor(Ledge.muted) + Text("Space").fontWeight(.semibold)
+                    + Text(" to talk while you draw").foregroundColor(Ledge.muted)
             }
-            return t + Text("Press ").foregroundColor(Ink.muted) + Text("↵").fontWeight(.semibold)
-                + Text(" to review").foregroundColor(Ink.muted)
+            return Text("Press ").foregroundColor(Ledge.muted) + Text("↵").fontWeight(.semibold)
+                + Text(" to review").foregroundColor(Ledge.muted)
         }
+        var t = Text("")
+        var first = true
         let nums = model.displayNumbers
         let byId = Dictionary(uniqueKeysWithValues: model.strokes.map { ($0.id, $0) })
         for p in model.parts {
             switch p {
             case .text(let s):
                 let piece = s.trimmingCharacters(in: .whitespaces)
-                let glued = piece.first.map { ",.!?;:".contains($0) } ?? false
+                let glued = first || (piece.first.map { ",.!?;:".contains($0) } ?? false)
                 t = t + Text((glued ? "" : " ") + piece)
             case .mark(let id):
                 if model.showNumbers, let n = nums[id], let s = byId[id] {
                     // Same magnet as on the drawing, in the stroke's ink.
-                    let face = s.tool == .highlighter ? Ink.graphite : Color(nsColor: s.color)
+                    let face = s.tool == .highlighter ? Color(nsColor: Palette.graphite) : Color(nsColor: s.color)
                     let symbol = n <= 50 ? "\(n).circle.fill" : "circle.fill"
-                    t = t + Text(" ") + Text(Image(systemName: symbol)).font(.system(size: 17)).foregroundColor(face)
+                    t = t + Text(first ? "" : " ")
+                        + Text(Image(systemName: symbol)).font(.system(size: 16)).foregroundColor(face)
+                        .baselineOffset(-2)
                 }
             }
+            first = false
         }
-        if !model.liveText.isEmpty { t = t + Text(" " + model.liveText).foregroundColor(Ink.muted) }
+        if !model.liveText.isEmpty { t = t + Text((first ? "" : " ") + model.liveText).foregroundColor(Ledge.muted) }
         return t
     }
 }
 
-// MARK: - Shortcut cheatsheet
+/// Four bars that sit flat in silence and rise with your voice.
+struct LevelBars: View {
+    @ObservedObject var meter: LevelMeter
+    var still = false
+    /// Bar i reads the level from a few buffers back, so the bars ripple.
+    private static let taps = [2, 0, 1, 3]
+    private static let gain = [0.7, 1.0, 0.85, 0.6]
 
-private struct KeysSheet: View {
+    var body: some View {
+        HStack(alignment: .center, spacing: 2) {
+            ForEach(0..<4, id: \.self) { i in
+                let level = meter.history[Self.taps[i]] * Self.gain[i]
+                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    .fill(Ledge.accent)
+                    .frame(width: 3, height: still ? 8 : 4 + 10 * min(1, level))
+            }
+        }
+        .frame(height: 14)
+        .animation(still ? nil : .linear(duration: 0.08), value: meter.history)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Toast
+
+private struct ToastView: View {
+    let text: String
+    let error: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        Text(text)
+            .font(Ledge.label)
+            .foregroundStyle(error ? Color.white : Ledge.onGraphite)
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .frame(height: 32)
+            .ledgeFloat(Capsule(), fill: error ? Ledge.error : Ledge.graphite.opacity(reduceTransparency ? 1 : 0.96))
+            .graphiteEdge(Capsule())
+            .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Shortcut sheet
+
+struct KeysSheet: View {
     private let rows: [(String, [String])] = [
         ("Pen", ["P"]), ("Highlighter", ["H"]), ("Arrow", ["A"]), ("Box", ["B"]), ("Eraser", ["E"]),
         ("Marker colours", ["1", "–", "4"]),
@@ -324,16 +463,19 @@ private struct KeysSheet: View {
         ("Close", ["Esc"]), ("This sheet", ["?"]),
         ("Open D2C on screen", ["⌃", "⌥", "D"]), ("Open a blank canvas", ["⌃", "⌥", "B"])
     ]
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    private let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Shortcuts").fontWeight(.semibold).foregroundStyle(Ink.board)
+            HStack(spacing: 6) {
+                Text("Shortcuts").font(Ledge.strong).foregroundStyle(Ledge.onGraphite)
                 Spacer()
-                Text("? to close").foregroundStyle(Color(red: 0.561, green: 0.576, blue: 0.604))
+                Keycap(key: "?", compact: true)
+                Text("to close").foregroundStyle(Ledge.onGraphite2)
             }
             .padding(.bottom, 8)
-            Grid(horizontalSpacing: 28, verticalSpacing: 0) {
+            Grid(horizontalSpacing: 32, verticalSpacing: 0) {
                 ForEach(0..<(rows.count / 2), id: \.self) { r in
                     GridRow {
                         row(rows[r * 2])
@@ -342,144 +484,176 @@ private struct KeysSheet: View {
                 }
             }
         }
-        .font(Ink.font)
-        .foregroundStyle(Ink.aluminium)
-        .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 12)
+        .font(Ledge.body)
+        .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 16)
         .frame(width: 560)
-        .background(Ink.graphite, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-        .shadow(color: .black.opacity(0.28), radius: 20, y: 16)
+        .ledgeSheet(shape, fill: Ledge.graphite.opacity(reduceTransparency ? 1 : 0.96))
+        .graphiteEdge(shape)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Keyboard shortcuts")
     }
 
     private func row(_ item: (String, [String])) -> some View {
         HStack {
-            Text(item.0)
+            Text(item.0).foregroundStyle(Ledge.onGraphite)
             Spacer(minLength: 8)
             HStack(spacing: 3) {
                 ForEach(Array(item.1.enumerated()), id: \.offset) { _, k in
-                    Text(k)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(Ink.board)
-                        .padding(.horizontal, 5)
-                        .frame(minWidth: 20, minHeight: 20)
-                        .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    if k == "–" {
+                        Text("–").foregroundStyle(Ledge.onGraphite2)
+                    } else {
+                        Keycap(key: k)
+                    }
                 }
             }
         }
-        .padding(.vertical, 4)
-        .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1) }
+        .frame(height: 30)
+        .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
     }
 }
 
 // MARK: - Review sheet
 
-private struct PreviewSheet: View {
+struct PreviewSheet: View {
     @ObservedObject var model: DrawingModel
     let actions: OverlayActions
+    @FocusState private var editing: Bool
+    private let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
 
     var body: some View {
-        ZStack {
-            Color(red: 0.086, green: 0.090, blue: 0.098).opacity(0.46)
-                .onTapGesture(perform: actions.closePreview)
-            HStack(spacing: 0) {
-                ZStack {
-                    Color(red: 0.933, green: 0.933, blue: 0.918) // #EEEEEA
-                    if let img = model.previewImage {
-                        Image(decorative: img, scale: 1)
-                            .resizable()
-                            .scaledToFit()
-                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            .shadow(color: .black.opacity(0.16), radius: 1.5, y: 1)
-                            .shadow(color: .black.opacity(0.08), radius: 9, y: 6)
-                            .padding(20)
-                    }
+        HStack(spacing: 0) {
+            ZStack {
+                Ledge.imagePane
+                if let img = model.previewImage {
+                    let frame = RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    Image(decorative: img, scale: 1)
+                        .resizable()
+                        .scaledToFit()
+                        .background(Color.white)
+                        .clipShape(frame)
+                        .overlay(frame.strokeBorder(Ledge.hairline, lineWidth: 1))
+                        .shadow(color: Ledge.shadowInk.opacity(0.08), radius: 4, y: 2)
+                        .padding(28)
                 }
-                .frame(minWidth: 420, maxWidth: .infinity, minHeight: 320)
-
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Review").fontWeight(.semibold)
-                    Text(model.showNumbers && !model.strokes.isEmpty
-                         ? "Each [n] points at the matching number in the drawing."
-                         : "This text goes in the message with the drawing.")
-                        .foregroundStyle(Color(red: 0.373, green: 0.384, blue: 0.416))
-                    TextEditor(text: $model.draftText)
-                        .font(Ink.font)
-                        .lineSpacing(3)
-                        .scrollContentBackground(.hidden)
-                        .padding(8)
-                        .frame(minHeight: 150)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Ink.hairline, lineWidth: 1))
-                        .tint(Ink.accent)
-                        .accessibilityLabel("Message to Claude")
-                    Toggle("Crop to the drawing", isOn: $model.cropToDrawing)
-                        .toggleStyle(.checkbox)
-                        .tint(Ink.accent)
-                        .disabled(model.strokes.isEmpty)
-                    HStack(spacing: 8) {
-                        Text("Send to").foregroundStyle(Color(red: 0.373, green: 0.384, blue: 0.416))
-                        Picker("Send to", selection: $model.sendTarget) {
-                            Text("Claude app").tag(SendTarget.app.rawValue)
-                            Text("claude.ai").tag(SendTarget.web.rawValue)
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                    }
-                    HStack(spacing: 8) {
-                        Spacer()
-                        Button("Back", action: actions.closePreview)
-                            .buttonStyle(SheetStyle())
-                            .help("Keep drawing (Esc)")
-                        Button(action: actions.copyImage) {
-                            Text(model.copied == true ? "Copied" : model.copied == false ? "Copy failed" : "Copy image")
-                        }
-                        .buttonStyle(SheetStyle(state: model.copied))
-                        Button(action: actions.send) {
-                            HStack(spacing: 6) {
-                                Text("Send to Claude").fontWeight(.semibold)
-                                Text("⌘↵").opacity(0.75)
-                            }
-                        }
-                        .buttonStyle(SheetStyle(primary: true))
-                        .keyboardShortcut(.return, modifiers: .command)
-                    }
-                }
-                .font(Ink.font)
-                .foregroundStyle(Ink.ink)
-                .padding(18)
-                .frame(width: 380)
             }
-            .background(Ink.board, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .shadow(color: .black.opacity(0.35), radius: 32, y: 24)
-            .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
-            .frame(maxWidth: 1040, maxHeight: 620)
-            .padding(40)
+            .frame(minWidth: 420, maxWidth: .infinity, minHeight: 320)
+
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Review").font(Ledge.title)
+                Text(model.showNumbers && !model.strokes.isEmpty
+                     ? "Each [n] points at the matching number in the drawing."
+                     : "This text goes in the message with the drawing.")
+                    .foregroundStyle(Ledge.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
+                editor.padding(.top, 14)
+                Toggle("Crop to the drawing", isOn: $model.cropToDrawing)
+                    .toggleStyle(.checkbox)
+                    .tint(Ledge.accent)
+                    .disabled(model.strokes.isEmpty)
+                    .padding(.top, 14)
+                HStack(spacing: 10) {
+                    Text("Send to").foregroundStyle(Ledge.muted)
+                    Picker("Send to", selection: $model.sendTarget) {
+                        Text("Claude app").tag(SendTarget.app.rawValue)
+                        Text("claude.ai").tag(SendTarget.web.rawValue)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+                .padding(.top, 12)
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    Button("Back", action: actions.closePreview)
+                        .buttonStyle(GhostStyle())
+                        .help("Keep drawing (Esc)")
+                    Button(action: actions.copyImage) {
+                        Text(model.copied == true ? "Copied" : model.copied == false ? "Copy failed" : "Copy image")
+                    }
+                    .buttonStyle(GhostStyle(state: model.copied))
+                    Button(action: actions.send) {
+                        HStack(spacing: 6) {
+                            Text("Send to Claude")
+                            Text("⌘↵").opacity(0.75)
+                        }
+                    }
+                    .buttonStyle(SendStyle())
+                    .keyboardShortcut(.return, modifiers: .command)
+                }
+                .padding(.top, 18)
+            }
+            .font(Ledge.body)
+            .foregroundStyle(Ledge.ink)
+            .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 20)
+            .frame(width: 380)
         }
+        .background(Ledge.board)
+        .clipShape(shape)
+        .ledgeSheet(shape, fill: Ledge.board)
+        .frame(maxWidth: 1040, maxHeight: 620)
+        .padding(40)
         .onChange(of: model.cropToDrawing) { _, crop in
             model.previewImage = Exporter.image(from: model, crop: crop)
         }
     }
+
+    private var editor: some View {
+        let field = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return TextEditor(text: $model.draftText)
+            .font(Ledge.body)
+            .lineSpacing(3)
+            .scrollContentBackground(.hidden)
+            .focused($editing)
+            .padding(.horizontal, 9).padding(.vertical, 10)
+            .frame(minHeight: 150)
+            .background(Ledge.paper, in: field)
+            .overlay(field.strokeBorder(editing ? Ledge.accent : Ledge.hairline, lineWidth: 1))
+            .background(field.inset(by: -3).fill(Ledge.accent.opacity(editing ? 0.22 : 0)))
+            .animation(Ledge.ease, value: editing)
+            .tint(Ledge.accent)
+            .accessibilityLabel("Message to Claude")
+    }
 }
 
-private struct SheetStyle: ButtonStyle {
-    var primary = false
+/// Back and Copy image: white with a hairline. Copy turns green or red to say
+/// whether it worked.
+private struct GhostStyle: ButtonStyle {
     var state: Bool? = nil
     func makeBody(configuration: Configuration) -> some View {
-        let fill: Color = primary ? (configuration.isPressed ? Ink.accentPressed : Ink.accent)
-            : state == true ? Ink.success
-            : state == false ? Ink.error
-            : configuration.isPressed ? Color(red: 0.945, green: 0.945, blue: 0.933) : .white
-        let filled = primary || state != nil
-        return configuration.label
-            .foregroundStyle(filled ? Color.white : Ink.ink)
-            .padding(.horizontal, 12)
-            .frame(height: 34)
-            .background(fill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(filled ? Color.clear : Ink.hairline, lineWidth: 1))
+        GhostBody(configuration: configuration, state: state)
+    }
+}
+
+private struct GhostBody: View {
+    let configuration: ButtonStyle.Configuration
+    let state: Bool?
+    @StateObject private var hover = Flags()
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let hovered = hover.on
+        let fill: Color = state == true ? Ledge.success
+            : state == false ? Ledge.error
+            : configuration.isPressed ? Ledge.ghostPressed
+            : hovered ? Ledge.ghostHover : .white
+        configuration.label
+            .font(Ledge.label)
+            .lineLimit(1)
+            .fixedSize()
+            .foregroundStyle(state != nil ? Color.white : Ledge.ink)
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .background(fill, in: shape)
+            .overlay(shape.strokeBorder(state != nil ? Color.clear : Ledge.hairline, lineWidth: 1))
             .contentShape(Rectangle())
-            .animation(.easeOut(duration: 0.15), value: state)
+            .onHover { hover.on = $0 }
+            .animation(Ledge.ease, value: hover.on)
+            .animation(Ledge.ease, value: state)
+    }
+}
+
+private struct SendStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        AccentBody(configuration: configuration, height: 36)
     }
 }
