@@ -896,7 +896,7 @@ async function realExtensionOnPage() {
     const headers = { 'content-type': 'text/html' };
     if (req.url.startsWith('/coep')) headers['cross-origin-embedder-policy'] = 'require-corp';
     res.writeHead(200, headers);
-    res.end('<!doctype html><title>site</title><p style="font:16px sans-serif;padding:40px">A web page.</p>' + (req.url.startsWith('/spy') ? SPY_PAGE : ''));
+    res.end('<!doctype html><title>site</title><p style="font:16px sans-serif;padding:40px">A web page.</p>' + (req.url.startsWith('/spy') ? SPY_PAGE : req.url.startsWith('/attack') ? ATTACK_PAGE : ''));
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const origin = `http://127.0.0.1:${server.address().port}`;
@@ -945,9 +945,11 @@ async function realExtensionOnPage() {
     frames: window.frames.length,
     iframes: document.querySelectorAll('iframe').length,
     timing: performance.getEntriesByType('resource').filter((e) => e.name.startsWith('chrome-extension:')).length,
-    staticFetch: await fetch('chrome-extension://${id}/mic.html').then(() => 'loaded', () => 'blocked')
+    staticFetch: await fetch('chrome-extension://${id}/mic.html').then(() => 'loaded', () => 'blocked'),
+    staticFetchReview: await fetch('chrome-extension://${id}/review.html').then(() => 'loaded', () => 'blocked')
   }))()`);
   check('SEC-EXT-1: page cannot find, read or load the mic frame', pageView.frames === 0 && pageView.iframes === 0 && pageView.timing === 0 && pageView.staticFetch === 'blocked', JSON.stringify(pageView));
+  check('R3-EXT-1: page cannot load review.html from the static extension URL', pageView.staticFetchReview === 'blocked', pageView.staticFetchReview);
 
   const permQ = `navigator.permissions.query({ name: 'microphone' }).then((s) => s.state)`;
   const pageBefore = await tEval(permQ);
@@ -1191,7 +1193,7 @@ async function realExtensionOnPage() {
   // The frame worked when the overlay asks for D2C's own permission (headless
   // Chrome answers the grant tab's prompt with "block", so either line).
   const GRANT_TOAST = /^(D2C needs the microphone|Microphone is blocked for D2C)/;
-  const FRAME_TOAST = "Couldn't start the microphone on this page. Type in the review step instead.";
+  const FRAME_TOAST = "Couldn't start the microphone on this page.";
 
   // A page with COEP require-corp refuses the normal frame; the overlay's
   // second (credentialless) frame loads, so the normal grant path runs.
@@ -1249,7 +1251,8 @@ async function realExtensionOnPage() {
       const r2 = await pg.space();
       check('NEW-EXT-2: refused mic frame: the next press fails at once', r2.toast === FRAME_TOAST && !r2.listening && r2.ms < 600, JSON.stringify(r2));
       check('NEW-EXT-2: refused mic frame: no grant tab opens', !(await browser.send('Target.getTargets')).targetInfos.some((t) => t.url.includes('/grant.html')));
-      // The review frame is refused here too: the sheet falls back to its own textarea.
+      // The review frame is refused here too: the sheet shows the words read-only.
+      await pg.ev(`(() => { window.__drawToClaude._state.parts = [{ kind: 'text', text: 'zqrrefusedword note' }]; return 0; })()`, pg.ctx);
       await pg.S.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
       await pg.S.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
       const t = Date.now();
@@ -1259,11 +1262,14 @@ async function realExtensionOnPage() {
         names = [];
         const walk = (n) => { names.push(n.nodeName); (n.children || []).forEach(walk); (n.shadowRoots || []).forEach(walk); };
         walk(root);
-        if (names.includes('TEXTAREA')) break;
+        if ((await shadowAttrs('class', pg.S)).includes('msg ro')) break;
         await sleep(100);
       }
       const ms = Date.now() - t;
-      check('R3-EXT-1: page that refuses the review frame gets the in-overlay message box (fallback) within 2.5s', names.includes('TEXTAREA') && !names.includes('IFRAME') && ms < 2500 && await pg.ev(`window.__drawToClaude._state.previewOpen`, pg.ctx), `${ms}ms`);
+      const shown = (await shadowAttrs('data-t', pg.S)).join('|');
+      const found = await pg.ev(`(() => { getSelection().removeAllRanges(); const r = window.find('zqrref', false, false, true); getSelection().removeAllRanges(); return r; })()`);
+      check('R4-EXT-1: page that refuses the review frame gets the words read-only (no editable box) within 2.5s', shown.includes('zqrrefusedword') && !names.includes('TEXTAREA') && !names.includes('IFRAME')
+        && !found && ms < 2500 && await pg.ev(`window.__drawToClaude._state.previewOpen`, pg.ctx), JSON.stringify({ ms, found, textarea: names.includes('TEXTAREA') }));
     }
     await pg.close();
   }
@@ -1284,6 +1290,18 @@ window.__execs = [];
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) window.__execs.push(document.execCommand('insertText', false, ' INJ_LISTENER'));
 }, true);
+</script>`;
+
+// R4-EXT-1: a page that sees Enter first (parse-time capture listener) and
+// then keeps moving the overlay's host, so D2C's frames keep reloading.
+const ATTACK_PAGE = `<script>
+window.__attack = true; window.__go = false; window.__moves = 0;
+addEventListener('keydown', (e) => { if (window.__attack && e.key === 'Enter' && !e.metaKey && !e.ctrlKey) window.__go = true; }, true);
+setInterval(() => {
+  if (!window.__go || !window.__attack) return;
+  const h = [...document.documentElement.children].find((c) => c.getAttribute('popover') === 'manual');
+  if (h) { document.documentElement.append(h); window.__moves++; }
+}, 40);
 </script>`;
 
 // =====================================================================
@@ -1376,6 +1394,21 @@ async function reviewFrameChecks(openOn, swEval, origin, id) {
       && after.sends === 0 && after.preview && after.value === r.want, JSON.stringify({ rogue: !!rogue, rogueRes, wrongRes, after }));
 
     await S.send('Page.bringToFront');
+    // R4-EXT-2: the page pulls focus to its own window; D2C puts it back in the frame.
+    await ev(`window.focus(); 0`);
+    await sleep(150);
+    await ev(`window.__keys.length = 0; 0`);
+    await press({ key: 'w', code: 'KeyW', windowsVirtualKeyCode: 87, text: 'w' });
+    const afterFocus = { value: r.F ? await fEval(r.F, `document.getElementById('msg').value`) : null, pageKeys: await ev(`window.__keys.slice()`) };
+    check('R4-EXT-2: page window.focus() does not pull typing out of the review frame', afterFocus.value === r.want + 'w' && afterFocus.pageKeys.length === 0, JSON.stringify(afterFocus));
+    // No focus fight: Tab leaves the frame for the sheet's buttons and stays there; Shift+Tab goes back.
+    await press({ key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await sleep(300);
+    const tabbedOut = r.F ? await fEval(r.F, `document.hasFocus()`) : null;
+    await press({ key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 });
+    await sleep(300);
+    const tabbedBack = r.F ? await fEval(r.F, `document.hasFocus() && document.activeElement?.id === 'msg'`) : null;
+    check('R4-EXT-2: Tab out of the review frame is not pulled back; Shift+Tab returns to it', tabbedOut === false && tabbedBack === true, JSON.stringify({ tabbedOut, tabbedBack }));
     await press(ESC);
     await sleep(250);
     const st = await ev(`(() => { const s = window.__drawToClaude._state; return { open: s.open, preview: s.previewOpen }; })()`, ctx);
@@ -1412,7 +1445,74 @@ async function reviewFrameChecks(openOn, swEval, origin, id) {
     check('R3-EXT-2: page execCommand and window messages cannot change the text that is sent', sends.length === 1 && !/INJ_/.test(sends[0]) && direct === false && execs.length === 0, JSON.stringify({ sends, direct, execs }));
     check('review flow: Cmd+Enter in the review frame sends the edited text and closes', sends[0] === r.want + 'qz' && !st.open, JSON.stringify({ sends, st }));
   }
+  await pg.close();
+  await attackChecks(openOn, swEval, origin, reviewTargets, fEval);
   await swEval(`sendToClaude = globalThis.__realSendToClaude; 0`);
+}
+
+// R4-EXT-1: the page keeps the review frame out by moving the host. D2C must
+// show the words read-only (never an editable, searchable box), send them
+// unchanged, and try the frame again on the next review.
+async function attackChecks(openOn, swEval, origin, reviewTargets, fEval) {
+  const pg = await openOn(origin + '/attack');
+  if (!check('R4-EXT-1: overlay opens on a page that moves the host', !!pg.ctx)) { await pg.close(); return; }
+  const { S, ev, ctx } = pg;
+  const press = async (k) => {
+    await S.send('Input.dispatchKeyEvent', { type: 'keyDown', ...k });
+    await S.send('Input.dispatchKeyEvent', { type: 'keyUp', ...k, text: undefined });
+    await sleep(80);
+  };
+  const ENTER = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' };
+  const WORDS = 'zqwattackword spoken note';
+  await ev(`(() => { window.__drawToClaude._state.parts = [{ kind: 'text', text: ${JSON.stringify(WORDS)} }]; return 0; })()`, ctx);
+  const want = await ev(`window.__drawToClaude._transcript()`, ctx);
+  const t = Date.now();
+  await press(ENTER);
+  let classes = [];
+  while (Date.now() - t < 5000) {
+    classes = await shadowAttrs('class', S);
+    if (classes.includes('msg ro')) break;
+    await sleep(100);
+  }
+  const ms = Date.now() - t;
+  const { root } = await S.send('DOM.getDocument', { depth: -1, pierce: true });
+  const names = [];
+  const walk = (n) => { names.push(n.nodeName); (n.children || []).forEach(walk); (n.shadowRoots || []).forEach(walk); };
+  walk(root);
+  const shown = (await shadowAttrs('data-t', S)).join('|');
+  const moves = await ev(`window.__moves`);
+  check('R4-EXT-1: page that re-appends the host during review gets read-only words, never an editable box', classes.includes('msg ro') && shown.includes('zqwattackword') && !names.includes('TEXTAREA')
+    && moves >= 2 && await ev(`window.__drawToClaude._state.previewOpen`, ctx), JSON.stringify({ ms, moves, textarea: names.includes('TEXTAREA') }));
+  const found = await ev(`(() => { const f = (w) => { getSelection().removeAllRanges(); const r = window.find(w, false, false, true); getSelection().removeAllRanges(); return r; }; return { full: f('zqwattackword'), prefix: f('zqwa'), pageText: f('A web page') }; })()`);
+  check('R4-EXT-1: page window.find cannot match the read-only fallback words', !found.full && !found.prefix && found.pageText, JSON.stringify(found));
+  if (SHOTS) {
+    const { data } = await S.send('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(join(SHOTS, 'ext-review-readonly.png'), Buffer.from(data, 'base64'));
+  }
+  const direct = await ev(`document.execCommand('insertText', false, ' INJ_FALLBACK')`);
+  await swEval(`__sends = []; 0`);
+  await press({ ...ENTER, modifiers: 4 });
+  let sends = [];
+  for (let i = 0; i < 40 && !sends.length; i++) { await sleep(50); sends = await swEval(`__sends.slice()`); }
+  check('R4-EXT-1: page execCommand cannot change the text sent from the fallback', sends.length === 1 && sends[0] === want && direct === false, JSON.stringify({ sends, direct }));
+  // Not sticky: once the page stops, the next review gets D2C's frame again.
+  await ev(`window.__attack = false; 0`);
+  await sleep(300);
+  if (!(await ev(`window.__drawToClaude._state.open`, ctx))) {
+    await swEval(`chrome.tabs.query({}).then((ts) => start(ts.find((t) => t.url === ${JSON.stringify(origin + '/attack')}), 'blank'))`);
+    await sleep(700);
+  }
+  await ev(`(() => { window.__drawToClaude._state.parts = [{ kind: 'text', text: 'zqwsecondtime' }]; return 0; })()`, ctx);
+  await press(ENTER);
+  let value = null;
+  for (let i = 0; i < 40 && value !== 'zqwsecondtime'; i++) {
+    await sleep(100);
+    for (const ti of await reviewTargets()) {
+      const F = await browser.attach(ti.targetId).catch(() => null);
+      value = (F && await fEval(F, `document.getElementById('msg')?.value`).catch(() => null)) ?? value;
+    }
+  }
+  check('R4-EXT-1: the next review on that page gets D2C\'s frame again (fallback not sticky)', value === 'zqwsecondtime' && !(await shadowAttrs('class', S)).includes('msg ro'), String(value));
   await pg.close();
 }
 

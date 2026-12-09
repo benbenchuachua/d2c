@@ -247,7 +247,7 @@
     .sheet .intro { display: flex; flex-direction: column; gap: 4px; }
     .sheet .title { font-size: 15px; font-weight: 600; line-height: 1.3; }
     .sheet .hint { color: var(--muted); }
-    .sheet textarea { all: unset; box-sizing: border-box; flex: 1; min-height: 160px; padding: 12px 14px; background: var(--paper); border: 1px solid var(--hair); border-radius: 12px; font: inherit; line-height: 1.55; color: var(--ink); white-space: pre-wrap; overflow: auto; cursor: text; user-select: text; -webkit-user-select: text; caret-color: var(--accent); transition: border-color 200ms var(--ease), box-shadow 200ms var(--ease); }
+    .sheet textarea { all: unset; box-sizing: border-box; flex: 1; min-height: 160px; padding: 12px 14px; background: var(--paper); border: 1px solid var(--hair); border-radius: 12px; font: inherit; line-height: 1.55; color: var(--ink); white-space: pre-wrap; overflow: auto; overscroll-behavior: contain; cursor: text; user-select: text; -webkit-user-select: text; caret-color: var(--accent); transition: border-color 200ms var(--ease), box-shadow 200ms var(--ease); }
     .sheet textarea::placeholder { color: var(--muted); }
     .sheet textarea::selection { background: rgba(194, 83, 31, .18); }
     .sheet textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(194, 83, 31, .22); }
@@ -257,6 +257,11 @@
        match the textarea above. This box shows until the frame is in; the
        frame reaches 3px past it so its focus ring fits. */
     .sheet .msg { position: relative; flex: 1; min-height: 160px; background: var(--paper); border: 1px solid var(--hair); border-radius: 12px; }
+    /* Read-only words (a page that kept D2C's frame out): generated content,
+       so page scripts can't search, select or edit them. */
+    .sheet .msg.ro { padding: 12px 14px; line-height: 1.55; color: var(--ink); white-space: pre-wrap; overflow-wrap: break-word; overflow: auto; overscroll-behavior: contain; cursor: default; }
+    .sheet .msg.ro [data-t]::before { content: attr(data-t); }
+    .sheet:focus { outline: none; }
     .sheet .msg iframe { position: absolute; left: -4px; top: -4px; width: calc(100% + 8px); height: calc(100% + 8px); border: 0; background: transparent; color-scheme: light; }
     .sheet label { display: flex; align-items: center; gap: 8px; width: max-content; color: var(--ink); cursor: pointer; }
     .sheet label:has(input:disabled) { color: var(--muted); cursor: default; }
@@ -383,9 +388,13 @@
     try { if (!host.matches(':popover-open')) host.showPopover(); } catch {}
   }
   // Watches for the page tampering with the host while the overlay is open.
-  function onHostMutation() {
+  function onHostMutation(records) {
     if (!state.open) return;
     if (!host.isConnected) { close(); return; }
+    // Moving the host reloads our frames. Once is a page re-ordering its
+    // DOM; again during one review is tampering (R4-EXT-1): stop loading
+    // the review frame and show the words read-only.
+    if (state.previewOpen && records?.some((r) => [...r.removedNodes].includes(host)) && ++reviewMoves >= 2) reviewTampered();
     if (host.style.cssText !== hostCss || host.hasAttribute('inert') || host.hasAttribute('hidden')) applyHostStyle();
     showOnTop();
   }
@@ -507,7 +516,7 @@
     liveCanvas.addEventListener('pointermove', trusted(onPointerMove));
     liveCanvas.addEventListener('pointerup', trusted(onPointerUp));
     liveCanvas.addEventListener('pointercancel', trusted(onPointerUp));
-    rootEl.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
+    rootEl.addEventListener('wheel', (e) => { if (!msgBox || !e.composedPath().includes(msgBox)) e.preventDefault(); }, { passive: false });
     rootEl.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
@@ -651,7 +660,7 @@
     state.pendingMarks = [];
     state.interim = '';
     placedBadges = [];
-    previewCanvasWrap = previewText = previewCrop = sendBtn = msgBox = null;
+    previewCanvasWrap = previewText = previewCrop = sendBtn = msgBox = sheetEl = null;
   }
 
   function base64Bytes(b64) {
@@ -1325,7 +1334,7 @@
     if (e.error === 'policy' || (useMicFrame && e.error === 'not-allowed' && e.perm === 'granted')) {
       toast('This page blocks the microphone. Type in the review step instead.', 'error');
     } else if (e.error === 'frame') {
-      toast("Couldn't start the microphone on this page. Type in the review step instead.", 'error');
+      toast("Couldn't start the microphone on this page.", 'error');
     } else if (e.error === 'unsupported') {
       toast("Speech isn't available in this browser. Type in the review step instead.", 'error');
     } else if (useMicFrame && e.error === 'not-allowed') {
@@ -1624,9 +1633,10 @@
   }
 
   // ---------- review sheet ----------
-  // previewText: the in-overlay textarea (D2C's own pages, the dev harness, or
-  // a page that refused the review frame). msgBox: what sits in the sheet.
-  let previewCanvasWrap, previewText, previewCrop, sendBtn, msgBox;
+  // previewText: the in-overlay textarea (D2C's own pages and the dev
+  // harness only). msgBox: what sits in the sheet (textarea, frame box, or
+  // read-only words).
+  let previewCanvasWrap, previewText, previewCrop, sendBtn, msgBox, sheetEl;
 
   // ---- review frame (web pages) ----
   // The message box is review.html in our closed shadow root, loaded and
@@ -1634,7 +1644,7 @@
   // back over it, and send() asks the frame for the final text. Nothing the
   // page can post or type ever becomes that text.
   let reviewFrame = null, reviewPort = null, reviewNonce = '', reviewTimer = 0, reviewTries = 0;
-  let reviewFrameDead = false; // the page refused it twice: use the textarea on this page from now on
+  let reviewMoves = 0; // host moves during this review (see onHostMutation)
   let reviewLast = ''; // the words as the frame last reported them
   const reviewAsks = new Map();
   let reviewAskId = 0;
@@ -1662,26 +1672,59 @@
     } catch {
       // Extension reloaded under us: chrome.runtime is gone.
       dropReviewFrame();
-      reviewFrameDead = true;
-      useInlineBox();
+      useReadOnlyBox();
     }
   }
 
+  // Not sticky: the next review tries the frame again.
   function reviewFrameFailed() {
     dropReviewFrame();
     if (reviewTries < 2) { mountReviewFrame(); return; }
-    reviewFrameDead = true;
-    useInlineBox();
+    useReadOnlyBox();
   }
 
-  // Fallback when the page won't load D2C's frame: the textarea inside our
-  // closed shadow root, as before (page scripts can search and edit it there).
-  function useInlineBox() {
-    if (!state.previewOpen || !msgBox || previewText) return;
-    const box = reviewTextarea(reviewLast);
-    msgBox.replaceWith(box);
-    msgBox = previewText = box;
-    focusEnd(box);
+  function reviewTampered() {
+    if (!state.previewOpen || !msgBox || previewText || msgBox.classList.contains('ro')) return;
+    dropReviewFrame();
+    useReadOnlyBox();
+  }
+
+  // Fallback when D2C's frame can't load (or the page keeps knocking it out):
+  // the words read-only, as generated content, never an editable box the page
+  // could search or change. Send and Copy image still work; send() uses the
+  // words as they are.
+  function useReadOnlyBox() {
+    if (!state.previewOpen || !msgBox || previewText || msgBox.classList.contains('ro')) return;
+    const box = el('div', 'msg ro');
+    box.setAttribute('role', 'textbox');
+    box.setAttribute('aria-readonly', 'true');
+    box.setAttribute('aria-label', 'Message to Claude');
+    const words = el('span');
+    words.dataset.t = reviewLast;
+    box.append(words);
+    const note = el('div', 'hint');
+    note.textContent = "Editing isn't available on this page. Edit the text in Claude after sending.";
+    msgBox.replaceWith(box, note);
+    msgBox = box;
+    // Keep keys on the sheet (shielded from the page), not on the page.
+    try { sheetEl?.focus({ preventScroll: true }); } catch {}
+  }
+
+  // While the review frame is in, focus belongs in it: a page calling
+  // window.focus() (R4-EXT-2), or a click on the sheet's background, sends it
+  // back. Our own controls (Back, Copy image, crop, Send) keep theirs.
+  // Only the window's own focus event: it means focus just left the frame
+  // for this document. (Element focus events, ours included, are ignored, so
+  // the refocus below can't loop.)
+  function onReviewWindowFocus(e) {
+    if (e.target !== window) return;
+    setTimeout(() => {
+      if (!state.previewOpen || !reviewFrame || !reviewPort) return;
+      const a = shadow.activeElement;
+      if (a && a !== reviewFrame && sheetEl?.contains(a) && a.matches('button, input')) return;
+      try { sheetEl?.focus({ preventScroll: true }); reviewFrame.focus(); } catch {}
+      try { reviewPort.postMessage({ type: 'focus' }); } catch {}
+    }, 0);
   }
 
   // keep: leave the element in the sheet while it fades out (it is inert and
@@ -1779,7 +1822,10 @@
       : 'This text goes in the message with the drawing.';
     reviewLast = transcriptText();
     reviewTries = 0;
-    if (useReviewFrame && !reviewFrameDead) {
+    reviewMoves = 0;
+    sheetEl = sheet;
+    sheet.tabIndex = -1;
+    if (useReviewFrame) {
       msgBox = el('div', 'msg');
       previewText = null;
     } else {
@@ -1830,6 +1876,7 @@
       const box = previewText;
       setTimeout(() => { if (previewText === box) focusEnd(box); }, 0);
     } else {
+      window.addEventListener('focus', onReviewWindowFocus, true);
       mountReviewFrame(); // focuses itself once it is in
     }
   }
@@ -1842,8 +1889,9 @@
     if (!state.previewOpen) return;
     state.previewOpen = false;
     const frameHadFocus = !!reviewFrame && shadow.activeElement === reviewFrame;
+    window.removeEventListener('focus', onReviewWindowFocus, true);
     dropReviewFrame(true);
-    msgBox = previewText = null;
+    msgBox = previewText = sheetEl = null;
     reviewLast = '';
     // Keys typed in the frame went to its document: bring them back here.
     if (frameHadFocus) try { window.focus(); } catch {}
