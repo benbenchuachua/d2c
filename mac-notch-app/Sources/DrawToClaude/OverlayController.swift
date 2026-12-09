@@ -18,6 +18,9 @@ final class OverlayController {
     private var keyMonitor: Any?
     private var previousApp: NSRunningApplication?
     private var pushToTalk = false
+    /// Bumped by each startMic, so a slow start that finishes late can tell
+    /// it has been replaced.
+    private var micRequest = 0
     var onStatus: ((String) -> Void)?
 
     var isOpen: Bool { window != nil }
@@ -97,6 +100,7 @@ final class OverlayController {
         keyMonitor = nil
         window?.orderOut(nil)
         window = nil
+        model.clear() // screenshot, ink, words, preview: gone with the overlay
         if restoreFocus { previousApp?.activate() }
     }
 
@@ -176,9 +180,14 @@ final class OverlayController {
         guard !model.listening else { return }
         model.listening = true
         model.meter.reset()
+        micRequest += 1
+        let request = micRequest
         Task {
             let ok = await speech.start()
-            if !ok { model.listening = false }
+            guard request == micRequest else { return } // a newer start owns the mic now
+            if !ok { model.listening = false; return }
+            // Closed, or listening turned off, while permission was pending.
+            if !isOpen || !model.listening { speech.cancel() }
         }
     }
 
@@ -196,21 +205,26 @@ final class OverlayController {
         stopMic()
         Task {
             if wasListening { await speech.waitUntilFinished(timeout: 1.2) }
+            guard isOpen else { return } // closed while the last words came in
             if !model.liveText.isEmpty { model.commitLive() }
             model.draftText = model.transcript()
             model.cropToDrawing = !model.strokes.isEmpty
-            model.previewImage = Exporter.image(from: model, crop: model.cropToDrawing)
+            // Also starts the PNG encode off the main actor, ready for Copy/Send.
+            model.previewImage = Exporter.export(model, crop: model.cropToDrawing)?.image
             model.previewOpen = true
         }
     }
 
     private func copyImage() {
-        guard let img = Exporter.image(from: model, crop: model.cropToDrawing), let png = Exporter.png(img) else {
+        guard let entry = Exporter.export(model, crop: model.cropToDrawing) else {
             flashCopied(false)
             return
         }
-        ClaudeHandoff.writeImage(png)
-        flashCopied(true)
+        Task {
+            guard let encoded = await entry.encoded.value else { flashCopied(false); return }
+            ClaudeHandoff.writeImage(encoded)
+            flashCopied(true)
+        }
     }
 
     /// The Copy button itself says whether it worked, then settles back.
@@ -223,15 +237,19 @@ final class OverlayController {
     }
 
     private func send() {
-        guard let img = Exporter.image(from: model, crop: model.cropToDrawing), let png = Exporter.png(img) else {
+        guard let entry = Exporter.export(model, crop: model.cropToDrawing) else {
             showToast("Couldn't make the image. Try again.", error: true)
             return
         }
         let text = model.draftText
         let target = SendTarget(rawValue: UserDefaults.standard.string(forKey: "sendTarget") ?? "") ?? .app
-        close(restoreFocus: false)
+        close(restoreFocus: false) // clears the model; `entry` and `text` are all Send needs
         Task {
-            let status = await handoff.send(png: png, text: text, target: target)
+            guard let encoded = await entry.encoded.value else {
+                onStatus?("Couldn't make the image. Try again.")
+                return
+            }
+            let status = await handoff.send(image: encoded, text: text, target: target)
             onStatus?(status)
         }
     }

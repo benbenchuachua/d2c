@@ -596,7 +596,7 @@ struct PreviewSheet: View {
         .frame(maxWidth: 1040, maxHeight: 620)
         .padding(40)
         .onChange(of: model.cropToDrawing) { _, crop in
-            model.previewImage = Exporter.image(from: model, crop: crop)
+            model.previewImage = Exporter.export(model, crop: crop)?.image
         }
     }
 

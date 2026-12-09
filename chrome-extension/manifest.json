@@ -3,7 +3,7 @@
   "name": "D2C",
   "short_name": "D2C",
   "version": "0.2.0",
-  "description": "Draw to Claude. Draw on any page or a blank canvas while you talk, then send the sketch and your words to Claude.",
+  "description": "Draw on any web page or a blank board while you talk, then send the sketch and your words to Claude.",
   "minimum_chrome_version": "116",
   "permissions": [
     "activeTab",
@@ -48,5 +48,11 @@
       "description": "Open a blank canvas"
     }
   },
-  "web_accessible_resources": []
+  "web_accessible_resources": [
+    {
+      "resources": ["mic.html"],
+      "matches": ["http://*/*", "https://*/*"],
+      "use_dynamic_url": true
+    }
+  ]
 }

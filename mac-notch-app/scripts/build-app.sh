@@ -26,6 +26,10 @@ rm -rf "$ICONSET"
 
 # Ad-hoc signature so macOS can remember the Screen Recording / Accessibility
 # grants. Rebuilding changes the signature, so you may need to grant them again.
-codesign --force --sign - "$APP"
+# Hardened runtime: no DYLD_* injection or unsigned libraries riding on those
+# grants. The only entitlement is the mic (speech), which the runtime blocks
+# otherwise.
+codesign --force --options runtime --entitlements scripts/DrawToClaude.entitlements --sign - "$APP"
+codesign --verify --strict "$APP"
 
 echo "Built $APP"

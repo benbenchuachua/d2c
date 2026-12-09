@@ -2,9 +2,17 @@
 // Injected into the page on demand (and loaded by canvas.html). Everything
 // lives in a closed shadow root so the page's CSS and scripts can't reach it.
 (() => {
-  if (window.__drawToClaude) return;
+  // A page element with id="__drawToClaude" also shows up as a window
+  // property (named access), so look for our own open() rather than any value.
+  if (typeof window.__drawToClaude?.open === 'function') return;
 
   const hasChrome = typeof chrome !== 'undefined' && !!chrome.runtime?.id;
+  // Speech on web pages runs in D2C's own hidden frame (mic.html), never in
+  // this content script: SpeechRecognition here would make Chrome ask for, and
+  // keep, the microphone permission for the site. D2C's own pages
+  // (canvas.html) and the no-extension dev harness use it directly.
+  const inExtensionPage = location.protocol === 'chrome-extension:';
+  const useMicFrame = hasChrome && !inExtensionPage;
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   const MOD = isMac ? '⌘' : 'Ctrl';
 
@@ -120,6 +128,12 @@
       animation: rise16 550ms var(--spring) backwards, fadeIn 200ms var(--ease) backwards;
     }
     .inking .tray { opacity: .16; transform: translateY(12px); pointer-events: none; transition: opacity 160ms ease-out, transform 160ms ease-out; }
+    /* No backdrop blur while ink is going down: it is recomputed every frame
+       under the stroke. Solid fills look the same at these opacities. */
+    .inking .tray, .inking .toast { background: var(--graphite-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+    .inking .toast.error { background: var(--err); }
+    .inking .status { background: var(--board); -webkit-backdrop-filter: none; backdrop-filter: none; }
+    .inking .tip { -webkit-backdrop-filter: none; backdrop-filter: none; }
     .sep { width: 1px; height: 20px; background: rgba(255, 255, 255, .10); margin: 0 6px; flex: none; }
 
     button { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; min-width: 36px; padding: 0 10px; border-radius: 10px; font: inherit; font-weight: 500; color: inherit; cursor: pointer; transition: background-color 200ms var(--ease), color 200ms var(--ease), box-shadow 200ms var(--ease), opacity 200ms var(--ease); }
@@ -284,6 +298,7 @@
       .status.live .bars i { height: 8px; animation: none !important; }
     }
     .hidden { display: none !important; }
+    .micframe { position: absolute; left: 0; top: 0; width: 0; height: 0; border: 0; opacity: 0; pointer-events: none; }
   `;
 
   // ---------- state ----------
@@ -321,7 +336,12 @@
   let dpr = 1, W = 0, H = 0;
   let placedBadges = []; // badge spots for the committed strokes, reused while drawing
   let removeTimer = 0;
+  let hostWatch = null; // MutationObserver that keeps the host visible and notices removal
+  let hostCss = ''; // the host's inline style as we last set it
   const btn = {};
+  // Only real input from the person drives the overlay. Events a page script
+  // makes (dispatchEvent, el.click()) have isTrusted false.
+  const trusted = (fn) => (e) => { if (e.isTrusted) fn(e); };
   const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const exitMs = () => (reducedMotion() ? 120 : EXIT_MS);
 
@@ -333,9 +353,43 @@
     return keys.map((k) => `<i class="cap">${k}</i>`).join('');
   }
 
+  // The page's CSS can't beat inline !important, so it can't hide the overlay
+  // or make it click-through. The top layer (popover) also puts it above the
+  // page's own fixed, fullscreen and popover content.
+  const HOST_CSS = 'all:initial;position:fixed;inset:0;z-index:2147483647;display:block;width:auto;height:auto;'
+    + 'max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent;overflow:visible;'
+    + 'opacity:1;visibility:visible;transform:none;filter:none;clip-path:none;mask:none;';
+  function applyHostStyle() {
+    const css = HOST_CSS + `pointer-events:${state.open ? 'auto' : 'none'};`;
+    host.style.cssText = css.split(';').filter(Boolean).map((d) => d + ' !important').join(';') + ';';
+    host.removeAttribute('inert');
+    host.removeAttribute('hidden');
+    hostCss = host.style.cssText;
+  }
+  function showOnTop() {
+    if (!host.showPopover || !host.isConnected) return;
+    if (host.getAttribute('popover') !== 'manual') host.setAttribute('popover', 'manual');
+    try { if (!host.matches(':popover-open')) host.showPopover(); } catch {}
+  }
+  // Watches for the page tampering with the host while the overlay is open.
+  function onHostMutation() {
+    if (!state.open) return;
+    if (!host.isConnected) { close(); return; }
+    if (host.style.cssText !== hostCss || host.hasAttribute('inert') || host.hasAttribute('hidden')) applyHostStyle();
+    showOnTop();
+  }
+  function watchHost(on) {
+    if (!on) { hostWatch?.disconnect(); return; }
+    hostWatch ||= new MutationObserver(onHostMutation);
+    hostWatch.observe(host, { attributes: true });
+    hostWatch.observe(document, { childList: true });
+    if (document.documentElement) hostWatch.observe(document.documentElement, { childList: true });
+  }
+
   function build() {
     host = document.createElement('div');
-    host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;';
+    applyHostStyle();
+    host.addEventListener('toggle', (e) => { if (state.open && e.newState === 'closed') queueMicrotask(showOnTop); });
     shadow = host.attachShadow({ mode: 'closed' });
     try {
       const sheet = new CSSStyleSheet();
@@ -368,7 +422,7 @@
       const body = el('span', 'body');
       body.style.background = c.value;
       b.append(body);
-      b.addEventListener('click', () => setColor(c.value));
+      b.addEventListener('click', trusted(() => setColor(c.value)));
       btn['color-' + c.id] = b;
       markers.append(b);
     });
@@ -396,7 +450,7 @@
     btn.review = el('button', 'review');
     btn.review.innerHTML = 'Review <kbd>↵</kbd>';
     setTip(btn.review, 'Review and send', ['↵']);
-    btn.review.addEventListener('click', openPreview);
+    btn.review.addEventListener('click', trusted(openPreview));
     tray.append(btn.mic, btn.bg, btn.keys, btn.cancel, btn.review);
 
     // Status pill: a leading dot (and level bars while listening), then one line.
@@ -426,7 +480,7 @@
       const b = e.target.closest?.('button[data-tip]');
       if (b && !b.contains(e.relatedTarget)) tipHide();
     });
-    tray.addEventListener('pointerdown', () => tipHide(true));
+    tray.addEventListener('pointerdown', trusted(() => tipHide(true)));
     tray.addEventListener('focusin', (e) => {
       const b = e.target.closest?.('button[data-tip]');
       if (b && b.matches(':focus-visible')) tipShow(b);
@@ -438,10 +492,10 @@
       host.addEventListener(type, (e) => e.stopPropagation());
     }
 
-    liveCanvas.addEventListener('pointerdown', onPointerDown);
-    liveCanvas.addEventListener('pointermove', onPointerMove);
-    liveCanvas.addEventListener('pointerup', onPointerUp);
-    liveCanvas.addEventListener('pointercancel', onPointerUp);
+    liveCanvas.addEventListener('pointerdown', trusted(onPointerDown));
+    liveCanvas.addEventListener('pointermove', trusted(onPointerMove));
+    liveCanvas.addEventListener('pointerup', trusted(onPointerUp));
+    liveCanvas.addEventListener('pointercancel', trusted(onPointerUp));
     rootEl.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
     rootEl.addEventListener('contextmenu', (e) => e.preventDefault());
   }
@@ -463,7 +517,7 @@
     const b = el('button', 'icon');
     b.innerHTML = svgIcon(icon);
     setTip(b, label, keys);
-    b.addEventListener('click', onClick);
+    b.addEventListener('click', trusted(onClick));
     return b;
   }
 
@@ -514,7 +568,6 @@
     if (!host) build();
     clearTimeout(removeTimer);
     rootEl.classList.remove('leaving');
-    host.style.pointerEvents = '';
     state.mode = mode;
     state.screenshot = screenshot ? await bitmapFromDataUrl(screenshot) : null;
     state.bg = state.screenshot ? 'screen' : 'white';
@@ -527,7 +580,11 @@
     state.sound = false;
     state.previewOpen = false;
     state.open = true;
-    document.documentElement.appendChild(host);
+    micGrantAsked = false;
+    applyHostStyle();
+    if (host.parentNode !== document.documentElement) document.documentElement.appendChild(host);
+    showOnTop();
+    watchHost(true);
     if (document.activeElement && document.activeElement !== document.body) {
       try { document.activeElement.blur(); } catch {}
     }
@@ -539,11 +596,16 @@
     syncTray();
     renderStatus();
     maybeShowKeysFirstTime();
+    // Load the mic frame once the overlay has painted, so holding Space can
+    // start listening at once.
+    if (useMicFrame && speechSupported()) setTimeout(() => { if (state.open) ensureMicFrame(); }, 120);
   }
 
   function close() {
     if (!state.open) return;
     stopMic();
+    removeMicFrame();
+    watchHost(false);
     state.open = false;
     window.removeEventListener('keydown', onKeyDown, true);
     window.removeEventListener('keyup', onKeyUp, true);
@@ -553,34 +615,58 @@
     closePreview();
     closeKeys();
     // Fade out, then leave the page. The page gets its clicks back at once.
-    host.style.pointerEvents = 'none';
+    applyHostStyle();
     rootEl.classList.add('leaving');
     clearTimeout(removeTimer);
     removeTimer = setTimeout(() => {
       host.remove();
       rootEl.classList.remove('leaving');
+      release();
     }, exitMs());
     state.screenshot?.close?.();
     state.screenshot = null;
+  }
+
+  // After the exit fade: give back the canvas memory (three full-screen
+  // backing stores) and drop the drawing, words and review image.
+  function release() {
+    for (const c of [bgCanvas, inkCanvas, liveCanvas]) { c.width = 0; c.height = 0; }
+    state.history = [[]];
+    state.hi = 0;
+    state.live = null;
+    state.erasing = null;
+    state.predicted = [];
+    state.parts = [];
+    state.pendingMarks = [];
+    state.interim = '';
+    placedBadges = [];
+    previewCanvasWrap = previewText = previewCrop = sendBtn = null;
+  }
+
+  function base64Bytes(b64) {
+    if (Uint8Array.fromBase64) return Uint8Array.fromBase64(b64);
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
   }
 
   async function bitmapFromDataUrl(dataUrl) {
     // Decode by hand: a data: URL in an <img> can be blocked by the page's CSP.
     const comma = dataUrl.indexOf(',');
     const mime = dataUrl.slice(5, dataUrl.indexOf(';'));
-    const bin = atob(dataUrl.slice(comma + 1));
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return createImageBitmap(new Blob([bytes], { type: mime || 'image/png' }));
+    return createImageBitmap(new Blob([base64Bytes(dataUrl.slice(comma + 1))], { type: mime || 'image/png' }));
   }
 
   function onResize() {
     dpr = window.devicePixelRatio || 1;
     W = window.innerWidth;
     H = window.innerHeight;
+    // Resizing a canvas reallocates (and clears) it: only when the size changed.
+    const cw = Math.round(W * dpr), ch = Math.round(H * dpr);
     for (const c of [bgCanvas, inkCanvas, liveCanvas]) {
-      c.width = Math.round(W * dpr);
-      c.height = Math.round(H * dpr);
+      if (c.width !== cw) c.width = cw;
+      if (c.height !== ch) c.height = ch;
     }
     renderBackground();
     renderCommitted();
@@ -1062,10 +1148,158 @@
     else startMic();
   }
 
+  // ---- mic frame (web pages) ----
+  // mic.html is web-accessible only through a per-session random URL
+  // (use_dynamic_url), lives in our closed shadow root, and reports back over
+  // an extension port that only D2C's own frame can open. Page scripts can't
+  // see the frame, read it, or talk to this script through it.
+  let micFrame = null, micPort = null, micNonce = '', micRec = null, micQueue = [], micWait = 0, micGrantAsked = false;
+
+  function ensureMicFrame() {
+    if (micFrame || !shadow) return;
+    try {
+      micNonce = crypto.randomUUID();
+      micFrame = el('iframe', 'micframe');
+      // The frame's URL uses a per-session id, but it runs at D2C's real
+      // origin, so name that origin: the default ('src') would not match.
+      micFrame.allow = `microphone chrome-extension://${chrome.runtime.id}`;
+      micFrame.tabIndex = -1;
+      micFrame.setAttribute('aria-hidden', 'true');
+      micFrame.src = chrome.runtime.getURL('mic.html') + '#' + micNonce;
+      shadow.append(micFrame);
+    } catch {
+      // Extension reloaded under us: chrome.runtime is gone.
+      micFrame = null;
+      micEmit({ type: 'error', error: 'frame' });
+      micEmit({ type: 'end' });
+    }
+  }
+
+  function removeMicFrame() {
+    clearTimeout(micWait);
+    const port = micPort;
+    micPort = null;
+    try { port?.disconnect(); } catch {}
+    micFrame?.remove();
+    micFrame = null;
+    micNonce = '';
+    micQueue = [];
+    micRec = null;
+  }
+
+  function micSend(msg) {
+    if (micPort) {
+      try { micPort.postMessage(msg); return; } catch { micPort = null; }
+    }
+    micQueue.push(msg);
+    ensureMicFrame();
+    if (msg.type === 'start' && !micWait) {
+      micWait = setTimeout(() => {
+        micWait = 0;
+        if (micPort) return;
+        micQueue = [];
+        micEmit({ type: 'error', error: 'frame' });
+        micEmit({ type: 'end' });
+      }, 5000);
+    }
+  }
+
+  // Hands a frame message to the current recognizer, shaped like the
+  // SpeechRecognition events startMic() already handles.
+  function micEmit(m) {
+    const r = micRec;
+    if (!r || !m) return;
+    if (m.type === 'result') {
+      const { resultIndex, length, items } = m;
+      if (!Number.isInteger(resultIndex) || !Number.isInteger(length) || !Array.isArray(items) || resultIndex < 0 || length > 10000 || resultIndex + items.length !== length) return;
+      const results = new Array(length);
+      items.forEach(([t, fin], k) => { results[resultIndex + k] = Object.assign([{ transcript: String(t) }], { isFinal: !!fin }); });
+      r.onresult?.({ resultIndex, results });
+    } else if (m.type === 'sound') {
+      (m.on ? r.onsoundstart : r.onsoundend)?.();
+    } else if (m.type === 'error') {
+      r.onerror?.({ error: String(m.error), perm: m.perm });
+    } else if (m.type === 'end') {
+      r.onend?.();
+    }
+  }
+
+  // Stands in for SpeechRecognition on web pages; the real one runs in the frame.
+  class FrameRecognizer {
+    constructor() { this.continuous = true; this.interimResults = true; this.lang = ''; }
+    start() { micRec = this; micSend({ type: 'start', lang: this.lang }); }
+    stop() { if (micRec === this) micSend({ type: 'stop' }); }
+    abort() { if (micRec === this) micSend({ type: 'abort' }); }
+  }
+
+  function isOurMicFrame(sender) {
+    if (sender?.id !== chrome.runtime.id) return false;
+    try {
+      const u = new URL(sender.url);
+      return u.origin === `chrome-extension://${chrome.runtime.id}` && u.pathname === '/mic.html' && u.hash === '#' + micNonce;
+    } catch { return false; }
+  }
+
+  function onMicConnect(port) {
+    if (port.name !== 'd2c-mic') return;
+    if (!micFrame || !micNonce || !isOurMicFrame(port.sender)) { port.disconnect(); return; }
+    const hello = (m) => {
+      port.onMessage.removeListener(hello);
+      if (m?.type !== 'hello' || m.nonce !== micNonce || !micFrame) { port.disconnect(); return; }
+      // A reloaded frame (the page moved our host) replaces the old port.
+      if (micPort && micPort !== port) { try { micPort.disconnect(); } catch {} }
+      micPort = port;
+      clearTimeout(micWait);
+      micWait = 0;
+      port.onMessage.addListener((msg) => { if (micPort === port) micEmit(msg); });
+      const queued = micQueue;
+      micQueue = [];
+      for (const msg of queued) port.postMessage(msg);
+    };
+    port.onMessage.addListener(hello);
+    port.onDisconnect.addListener(() => {
+      if (micPort !== port) return;
+      micPort = null;
+      // The frame went away mid-session (reloaded): end this run; startMic's
+      // onend starts again if the person still wants to talk.
+      micEmit({ type: 'end' });
+    });
+  }
+
+  function createRecognizer() {
+    if (useMicFrame) return new FrameRecognizer();
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    return new SR();
+  }
+
+  // Why listening couldn't start, and what to do about it.
+  function micBlocked(e) {
+    if (e.error === 'policy' || (useMicFrame && e.error === 'not-allowed' && e.perm === 'granted')) {
+      toast('This page blocks the microphone. Type in the review step instead.', 'error');
+    } else if (e.error === 'frame') {
+      toast("Couldn't start the microphone on this page. Type in the review step instead.", 'error');
+    } else if (e.error === 'unsupported') {
+      toast("Speech isn't available in this browser. Type in the review step instead.", 'error');
+    } else if (useMicFrame && e.error === 'not-allowed') {
+      // D2C has no microphone permission yet (or it was turned off): a
+      // D2C page in its own tab asks once, with a prompt that names D2C.
+      toast(e.perm === 'denied'
+        ? 'Microphone is blocked for D2C. The tab that opens shows how to turn it on.'
+        : 'D2C needs the microphone. Allow it in the tab that opens.', e.perm === 'denied' ? 'error' : undefined);
+      if (!micGrantAsked) {
+        micGrantAsked = true;
+        chrome.runtime.sendMessage({ type: 'dtc:mic-setup' }).catch(() => {});
+      }
+    } else if (inExtensionPage) {
+      toast('Microphone is blocked for D2C. Allow it in the address bar, or type in the review step.', 'error');
+    } else {
+      toast('Microphone is blocked for this site. Allow it in the address bar, or type in the review step.', 'error');
+    }
+  }
+
   function startMic() {
     if (state.listening || !speechSupported()) return;
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const rec = new SR();
+    const rec = createRecognizer();
     rec.continuous = true;
     rec.interimResults = true;
     rec.lang = navigator.language || 'en-US';
@@ -1091,8 +1325,9 @@
     rec.onsoundstart = () => { if (state.recognition === rec) setSound(true); };
     rec.onsoundend = () => { if (state.recognition === rec) setSound(false); };
     rec.onerror = (e) => {
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-        toast('Microphone is blocked for this site. Allow it in the address bar, or type in the review step.', 'error');
+      if (state.recognition !== rec) return;
+      if (['not-allowed', 'service-not-allowed', 'policy', 'frame', 'unsupported'].includes(e.error)) {
+        micBlocked(e);
         state.listening = false;
         state.sound = false;
         syncTray();
@@ -1249,7 +1484,8 @@
   }
 
   function onKeyDown(e) {
-    if (!state.open) return;
+    // Keys a page script synthesizes can't start the mic, send, undo or close.
+    if (!state.open || !e.isTrusted) return;
     const mod = e.metaKey || e.ctrlKey;
 
     if (state.previewOpen) {
@@ -1287,7 +1523,7 @@
   }
 
   function onKeyUp(e) {
-    if (!state.open || state.previewOpen) return;
+    if (!state.open || state.previewOpen || !e.isTrusted) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (e.code === 'Space' && state.pushToTalk) {
@@ -1380,11 +1616,11 @@
     const back = el('button');
     back.textContent = 'Back';
     back.title = 'Keep drawing (Esc)';
-    back.addEventListener('click', closePreview);
+    back.addEventListener('click', trusted(closePreview));
     const copy = el('button');
     copy.textContent = 'Copy image';
-    copy.addEventListener('click', async () => {
-      const ok = await copyImage(exportCanvas(previewCrop.checked));
+    copy.addEventListener('click', trusted(async () => {
+      const ok = await copyImage(pngOf(reviewCanvas()));
       // Confirm on the button itself, where the eye already is.
       copy.textContent = ok ? 'Copied' : 'Copy failed';
       copy.classList.toggle('copied', ok);
@@ -1395,16 +1631,16 @@
         copy.textContent = 'Copy image';
         copy.classList.remove('copied', 'failed');
       }, 1800);
-    });
+    }));
     sendBtn = el('button', 'primary');
     sendBtn.innerHTML = `Send to Claude <kbd>${isMac ? '⌘↵' : 'Ctrl+↵'}</kbd>`;
-    sendBtn.addEventListener('click', send);
+    sendBtn.addEventListener('click', trusted(send));
     if (!hasChrome) sendBtn.title = 'Extension APIs unavailable in this page';
     row.append(back, copy, sendBtn);
     side.append(intro, previewText, cropLabel, row);
     sheet.append(previewCanvasWrap, side);
     scrim.append(sheet);
-    scrim.addEventListener('pointerdown', (e) => { if (e.target === scrim) closePreview(); });
+    scrim.addEventListener('pointerdown', trusted((e) => { if (e.target === scrim) closePreview(); }));
     rootEl.append(scrim);
     tray.classList.add('hidden');
     status.classList.add('hidden');
@@ -1428,12 +1664,32 @@
     status.classList.remove('hidden');
   }
 
+  // The image as shown in the review sheet (already rendered for the current
+  // crop setting); rendered fresh only if it isn't there.
+  function reviewCanvas() {
+    const c = previewCanvasWrap?.firstElementChild;
+    return c?.tagName === 'CANVAS' ? c : exportCanvas(previewCrop.checked);
+  }
+
+  // One PNG encode, off the main thread.
+  function pngOf(canvas) {
+    return new Promise((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('could not make the PNG'))), 'image/png'));
+  }
+
+  function dataUrlOf(blob) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = () => reject(r.error || new Error('could not read the PNG'));
+      r.readAsDataURL(blob);
+    });
+  }
+
   // Ask for the clipboard right away, inside the click, and hand it a promise
   // of the PNG. Waiting for the PNG first can outlast the click, or the tab
   // can lose focus meanwhile, and Chrome then refuses the write.
-  async function copyImage(canvas) {
-    const png = new Promise((resolve, reject) =>
-      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('could not make the PNG'))), 'image/png'));
+  async function copyImage(png) {
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
       return true;
@@ -1446,13 +1702,22 @@
   }
 
   async function send() {
-    const canvas = exportCanvas(previewCrop.checked);
+    if (!state.previewOpen || sendBtn.disabled) return;
+    const png = pngOf(reviewCanvas());
     const text = previewText.value;
     sendBtn.textContent = 'Sending…';
     sendBtn.disabled = true;
     // Clipboard first, while we still have the click: the fallback if attach fails.
-    await copyImage(canvas);
-    const image = canvas.toDataURL('image/png');
+    await copyImage(png);
+    let image;
+    try {
+      image = await dataUrlOf(await png);
+    } catch (err) {
+      console.info(`[d2c] could not encode the drawing: ${err?.message || err}`);
+      close();
+      pageToast("Couldn't make the image. Try again, or use Copy image.");
+      return;
+    }
     if (!hasChrome) {
       window.dispatchEvent(new CustomEvent('dtc:send', { detail: { image, text } }));
       close();
@@ -1504,11 +1769,15 @@
   }
 
   // ---------- wiring ----------
+  // Lives in the content script's isolated world: page scripts can't see it.
+  // _state and _transcript are test hooks.
   window.__drawToClaude = { open, close, _state: state, _transcript: transcriptText };
 
   if (hasChrome && chrome.runtime.onMessage) {
-    chrome.runtime.onMessage.addListener((msg) => {
-      if (msg?.type === 'dtc:open') open({ mode: msg.mode, screenshot: msg.screenshot });
+    chrome.runtime.onMessage.addListener((msg, sender) => {
+      if (sender?.id !== chrome.runtime.id) return;
+      if (msg?.type === 'dtc:open') open({ mode: msg.mode, screenshot: typeof msg.screenshot === 'string' ? msg.screenshot : null });
     });
   }
+  if (useMicFrame && chrome.runtime.onConnect) chrome.runtime.onConnect.addListener(onMicConnect);
 })();

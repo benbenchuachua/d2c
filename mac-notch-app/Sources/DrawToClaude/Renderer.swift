@@ -1,4 +1,6 @@
 import AppKit
+import ImageIO
+import UniformTypeIdentifiers
 
 /// Draws ink and backgrounds into a y-down (flipped) CGContext in view points.
 /// The canvas view and the exporter share it, so what you see is what Claude gets.
@@ -60,7 +62,9 @@ enum Renderer {
     }
 
     static func drawStroke(_ s: Stroke, in ctx: CGContext) {
-        let pts = s.points.map { CGPoint(x: $0.x, y: $0.y) }
+        // Read the points in place: this runs on every live-stroke repaint, so
+        // no per-draw array of CGPoints.
+        let pts = s.points
         guard !pts.isEmpty else { return }
         ctx.saveGState()
         defer { ctx.restoreGState() }
@@ -81,7 +85,7 @@ enum Renderer {
             ctx.strokePath()
         case .arrow:
             guard pts.count == 2 else { return }
-            let a = pts[0], b = pts[1]
+            let a = pts[0].cg, b = pts[1].cg
             let angle = atan2(b.y - a.y, b.x - a.x)
             let head = max(14, s.width * 4)
             ctx.move(to: a)
@@ -100,29 +104,29 @@ enum Renderer {
                 // Stylus: width follows pressure. Segments of similar width
                 // share one path, so a long stroke is a few draw calls.
                 var w: CGFloat = -1
-                ctx.move(to: pts[0])
+                ctx.move(to: pts[0].cg)
                 for i in 1..<pts.count {
-                    let nw = (s.width * (0.35 + s.points[i].pressure * 1.3) * 2).rounded() / 2
+                    let nw = (s.width * (0.35 + pts[i].pressure * 1.3) * 2).rounded() / 2
                     if nw != w && w >= 0 {
                         ctx.setLineWidth(w)
                         ctx.strokePath()
-                        ctx.move(to: pts[i - 1])
+                        ctx.move(to: pts[i - 1].cg)
                     }
                     w = nw
-                    ctx.addLine(to: pts[i])
+                    ctx.addLine(to: pts[i].cg)
                 }
                 ctx.setLineWidth(w)
                 ctx.strokePath()
             } else {
                 // One smoothed path, so highlighter overlaps don't darken.
-                ctx.move(to: pts[0])
+                ctx.move(to: pts[0].cg)
                 if pts.count > 2 {
                     for i in 1..<(pts.count - 1) {
                         let mid = CGPoint(x: (pts[i].x + pts[i + 1].x) / 2, y: (pts[i].y + pts[i + 1].y) / 2)
-                        ctx.addQuadCurve(to: mid, control: pts[i])
+                        ctx.addQuadCurve(to: mid, control: pts[i].cg)
                     }
                 }
-                ctx.addLine(to: pts[pts.count - 1])
+                ctx.addLine(to: pts[pts.count - 1].cg)
                 ctx.strokePath()
             }
         }
@@ -157,6 +161,20 @@ enum Renderer {
         label.draw(at: CGPoint(x: c.x - ls.width / 2, y: c.y - ls.height / 2))
         NSGraphicsContext.restoreGraphicsState()
     }
+}
+
+/// The exported image, encoded for the clipboard.
+struct EncodedImage: @unchecked Sendable {
+    let png: Data
+    let tiff: Data?
+}
+
+/// One export: the flattened image (made on the main actor) and its encoding,
+/// which runs off the main actor. Copy, Send and the crop toggle share it
+/// until the drawing changes.
+struct ExportEntry {
+    let image: CGImage
+    let encoded: Task<EncodedImage?, Never>
 }
 
 /// Flattens background + ink into one image, optionally cropped to the drawing.
@@ -211,7 +229,40 @@ enum Exporter {
         return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
     }
 
-    static func png(_ image: CGImage) -> Data? {
-        NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    /// The image for the current drawing, built once per change of the ink,
+    /// background or numbers; its PNG/TIFF encode starts in the background
+    /// right away and is reused by Copy and Send.
+    static func export(_ model: DrawingModel, crop: Bool) -> ExportEntry? {
+        if model.exportRevision != model.inkRevision {
+            model.exportCache = [:]
+            model.exportRevision = model.inkRevision
+        }
+        if let hit = model.exportCache[crop] { return hit }
+        guard let img = image(from: model, crop: crop) else { return nil }
+        let box = ImageBox(img)
+        let entry = ExportEntry(image: img, encoded: Task.detached(priority: .userInitiated) { encode(box.image) })
+        model.exportCache[crop] = entry
+        return entry
     }
+
+    nonisolated static func encode(_ image: CGImage) -> EncodedImage? {
+        guard let png = data(image, type: .png) else { return nil }
+        return EncodedImage(png: png, tiff: data(image, type: .tiff))
+    }
+
+    nonisolated static func png(_ image: CGImage) -> Data? { data(image, type: .png) }
+
+    nonisolated private static func data(_ image: CGImage, type: UTType) -> Data? {
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, type.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, nil)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return out as Data
+    }
+}
+
+/// CGImage is immutable; this carries one into the encoding task.
+private struct ImageBox: @unchecked Sendable {
+    let image: CGImage
+    init(_ image: CGImage) { self.image = image }
 }

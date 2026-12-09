@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9CEAxn/iv1qx2w3MkZIHrqlfyumbR7bddOUT3lReey4=' 'sha256-Jwbg9RqvYLEI2aoWWE1r6jJezNWNPg6/0tNvldPC4oQ='; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>D2C · Draw on anything, talk, send it to Claude</title>
   <meta name="description" content="Draw on any page or a blank board while you talk. D2C numbers every mark, puts the number in your sentence, and sends both to Claude. Free Chrome extension and Mac app.">
@@ -56,7 +58,7 @@
         <span class="has"><span>Draw on your whole screen</span><span>Blank board</span><span>Voice</span><span>Lives in the notch</span></span>
       </label>
 
-      <a class="get" id="get" href="https://github.com/benbenchuachua/d2c/releases/latest/download/d2c-chrome-extension-v0.2.0.zip">
+      <a class="get" id="get" href="https://github.com/benbenchuachua/d2c/releases/download/v0.2.0/d2c-chrome-extension-v0.2.0.zip">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>
         <span id="get-label">Download Chrome extension</span><span class="size" id="get-size">35 KB</span>
       </a>
@@ -88,7 +90,7 @@
   </footer>
 
   <script>
-    const RELEASE = 'https://github.com/benbenchuachua/d2c/releases/latest/download/';
+    const RELEASE = 'https://github.com/benbenchuachua/d2c/releases/download/v0.2.0/';
     const VERSIONS = {
       chrome: { label: 'Download Chrome extension', size: '35 KB', file: 'd2c-chrome-extension-v0.2.0.zip', sub: 'Version 0.2.0 · Chrome Web Store listing coming soon' },
       mac: { label: 'Download for Mac', size: '1 MB', file: 'D2C-mac-v0.2.0.zip', sub: 'Version 0.2.0 · Apple silicon and Intel' }
@@ -112,9 +114,9 @@
     // Start on the link's choice, else the Mac app for Safari and other non-Chromium browsers on a Mac.
     const fromLink = location.hash.slice(1);
     const onMac = /Mac/.test(navigator.platform) && !/Chrome|Chromium|Edg\//.test(navigator.userAgent);
-    choose(VERSIONS[fromLink] ? fromLink : onMac ? 'mac' : 'chrome', false);
+    choose(Object.hasOwn(VERSIONS, fromLink) ? fromLink : onMac ? 'mac' : 'chrome', false);
     // A #chrome or #mac link followed from this same page switches in place.
-    addEventListener('hashchange', () => { const h = location.hash.slice(1); if (VERSIONS[h]) choose(h, true); });
+    addEventListener('hashchange', () => { const h = location.hash.slice(1); if (Object.hasOwn(VERSIONS, h)) choose(h, true); });
     // Reduced motion: show the first frame with controls instead of autoplaying.
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const v = $('demo'); v.removeAttribute('autoplay'); v.pause(); v.controls = true;

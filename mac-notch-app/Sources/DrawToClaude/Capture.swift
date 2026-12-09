@@ -32,6 +32,27 @@ enum ScreenCapture {
 
 // MARK: - Speech (on-device when the Mac supports it)
 
+/// Decides whether a start() that was waiting on permission may still turn
+/// the mic on. Every start takes a token; stop/cancel (or a newer start)
+/// makes older tokens stale.
+struct StartGate {
+    private(set) var generation = 0
+    private(set) var wanted = false
+
+    mutating func begin() -> Int {
+        generation &+= 1
+        wanted = true
+        return generation
+    }
+
+    mutating func withdraw() {
+        generation &+= 1
+        wanted = false
+    }
+
+    func allows(_ token: Int) -> Bool { wanted && token == generation }
+}
+
 @MainActor
 final class SpeechCapture {
     var onText: ((String) -> Void)?
@@ -44,17 +65,31 @@ final class SpeechCapture {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var session = 0
+    private var gate = StartGate()
     private(set) var active = false
 
+    /// Returns false if the mic didn't start, including when stop() or
+    /// cancel() arrived while it was waiting for permission.
     func start() async -> Bool {
+        let token = gate.begin()
+        if active { // a new start replaces any session still running
+            engine.stop()
+            engine.inputNode.removeTap(onBus: 0)
+            request?.endAudio()
+            task?.cancel()
+            finish()
+        }
         let auth = await withCheckedContinuation { (c: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
             SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) }
         }
+        guard gate.allows(token) else { return false }
         guard auth == .authorized else {
             onError?("Speech recognition is off. Turn it on in System Settings › Privacy & Security.")
             return false
         }
-        guard await AVCaptureDevice.requestAccess(for: .audio) else {
+        let micAllowed = await AVCaptureDevice.requestAccess(for: .audio)
+        guard gate.allows(token) else { return false }
+        guard micAllowed else {
             onError?("Microphone access is off. Turn it on in System Settings › Privacy & Security.")
             return false
         }
@@ -87,6 +122,7 @@ final class SpeechCapture {
 
     /// Stop listening. The recognizer still delivers the last words, then onEnd fires.
     func stop() {
+        gate.withdraw() // a start() still waiting on permission won't turn the mic on
         guard active else { return }
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
@@ -95,6 +131,7 @@ final class SpeechCapture {
 
     /// Stop and drop anything still in flight.
     func cancel() {
+        gate.withdraw()
         guard active else { return }
         stop()
         task?.cancel()

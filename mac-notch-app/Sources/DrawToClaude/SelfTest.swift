@@ -9,6 +9,7 @@ enum SelfTest {
     static func run(outDir: String, notch: NotchController) async {
         try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
         let size = CGSize(width: 1280, height: 800)
+        await logicChecks(size: size)
         let model = DrawingModel()
         model.reset(screenshot: sampleScreenshot(size: size), size: size, scale: 2, safeTop: 32)
 
@@ -47,7 +48,111 @@ enum SelfTest {
         notch.flash("Pasted into Claude. Check it, then press Return to send.")
         await snapshot(NotchView(controller: notch), size: CGSize(width: notch.expandedWidth, height: notch.expandedHeight),
                        to: "\(outDir)/island.png")
+        if failures > 0 {
+            print("SELFTEST: FAILED (\(failures))")
+            exit(1)
+        }
+        print("SELFTEST: PASS")
         NSApp.terminate(nil)
+    }
+
+    // MARK: - Logic checks (no capture, mic, speech, accessibility or general clipboard)
+
+    private static var failures = 0
+
+    private static func check(_ name: String, _ ok: Bool) {
+        if !ok { failures += 1 }
+        print("CHECK \(ok ? "PASS" : "FAIL"): \(name)")
+    }
+
+    private static func logicChecks(size: CGSize) async {
+        // SEC-MAC-1: ⌘V only while the app we opened is in front.
+        let claude = ClaudeHandoff.claudeBundleID
+        check("paste guard: Claude frontmost", PasteGuard.mayPaste(expected: claude, frontmost: claude))
+        check("paste guard: other app frontmost", !PasteGuard.mayPaste(expected: claude, frontmost: "com.google.Chrome"))
+        check("paste guard: no frontmost app", !PasteGuard.mayPaste(expected: claude, frontmost: nil))
+        check("paste guard: no expected app", !PasteGuard.mayPaste(expected: "", frontmost: ""))
+        let vKey = ClaudeHandoff.commandVKeyCode()
+        print("VKEY: \(vKey)")
+        check("⌘V key code in range", vKey < 128)
+
+        // SEC-MAC-2: stop/cancel while start() waits on permission.
+        var gate = StartGate()
+        let t1 = gate.begin()
+        check("gate: fresh start allowed", gate.allows(t1))
+        gate.withdraw()
+        check("gate: stop during start blocks it", !gate.allows(t1))
+        let t2 = gate.begin()
+        let t3 = gate.begin()
+        check("gate: newer start supersedes older", !gate.allows(t2) && gate.allows(t3))
+        gate.withdraw()
+        check("gate: cancel blocks the newest too", !gate.allows(t3))
+
+        // MAC-1: one export per drawing state; PNG/TIFF encoded off the main actor and reused.
+        let model = DrawingModel()
+        model.reset(screenshot: sampleScreenshot(size: size), size: size, scale: 2, safeTop: 32)
+        scriptSketch(model)
+        let e1 = Exporter.export(model, crop: true), e2 = Exporter.export(model, crop: true)
+        check("export reused when unchanged", e1 != nil && e1?.image === e2?.image)
+        let crop = Exporter.export(model, crop: false)
+        check("crop toggle has its own export", crop != nil && crop?.image !== e1?.image
+              && Exporter.export(model, crop: true)?.image === e1?.image)
+        let enc1 = await e1?.encoded.value, enc2 = await e2?.encoded.value
+        let sig = Data([0x89, 0x50, 0x4E, 0x47])
+        check("encoded PNG + TIFF", enc1?.png.prefix(4) == sig && (enc1?.tiff?.count ?? 0) > 0)
+        check("encode shared between Copy and Send", enc1?.png == enc2?.png)
+        model.showNumbers = false
+        check("export rebuilt after a change", Exporter.export(model, crop: true)?.image !== e1?.image)
+        model.showNumbers = true
+
+        // MAC-3: erasing repaints the committed layer only.
+        var full = 0, committed = 0
+        model.redraw = { full += 1 }
+        model.redrawCommitted = { committed += 1 }
+        let before = model.strokes.count
+        model.tool = .eraser
+        model.begin(InkPoint(x: 900, y: 180, pressure: 0.5), tablet: false) // on the arrow's tip
+        check("eraser repaints committed layer only", committed == 1 && full == 0 && model.strokes.count == before - 1)
+        model.end()
+        model.undo()
+        check("undo restores erased stroke", model.strokes.count == before)
+        model.redraw = nil
+        model.redrawCommitted = nil
+        model.tool = .pen
+
+        // SEC-MAC-4: Send's clipboard writes are transient; restore only if untouched.
+        // A private pasteboard, never the user's clipboard.
+        let pb = NSPasteboard.withUniqueName()
+        pb.clearContents()
+        pb.setString("previous", forType: .string)
+        let snap = Clipboard.snapshot(pb)
+        check("snapshot of previous clipboard", snap?.first?.contains { $0.type == .string } == true)
+        if let enc1 {
+            Clipboard.writeImage(enc1, transient: true, to: pb)
+            let types = pb.types ?? []
+            check("send write marked transient + auto-generated",
+                  types.contains(Clipboard.transientType) && types.contains(Clipboard.autoGeneratedType) && types.contains(.png))
+            let ours = pb.changeCount
+            check("no restore after someone else wrote", !Clipboard.restoreNow(snap ?? [], to: pb, ifChangeCount: ours - 1))
+            check("restore when untouched", Clipboard.restoreNow(snap ?? [], to: pb, ifChangeCount: ours)
+                  && pb.string(forType: .string) == "previous" && !(pb.types ?? []).contains(Clipboard.transientType))
+            Clipboard.writeText("words", transient: true, to: pb)
+            check("unreadable old clipboard: ours is emptied", Clipboard.restoreNow([], to: pb, ifChangeCount: pb.changeCount)
+                  && (pb.pasteboardItems ?? []).isEmpty)
+            Clipboard.writeImage(enc1, transient: false, to: pb)
+            check("Copy image is a normal copy", !(pb.types ?? []).contains(Clipboard.transientType)
+                  && (pb.types ?? []).contains(.png))
+        }
+        pb.releaseGlobally()
+
+        // SEC-MAC-5: closing drops the session.
+        model.draftText = "words"
+        model.previewImage = Exporter.export(model, crop: true)?.image
+        model.clear()
+        check("close clears screenshot, ink, words, preview",
+              model.screenshot == nil && model.strokes.isEmpty && !model.canUndo && model.transcript().isEmpty
+              && model.draftText.isEmpty && model.previewImage == nil && model.exportCache.isEmpty
+              && model.placedBadges.isEmpty)
     }
 
     /// "make this [1] bigger and move this [2] over here", drawn while talking.

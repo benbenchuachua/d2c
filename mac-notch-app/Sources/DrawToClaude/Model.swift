@@ -72,6 +72,7 @@ struct InkPoint {
     var x: CGFloat
     var y: CGFloat
     var pressure: CGFloat
+    var cg: CGPoint { CGPoint(x: x, y: y) }
 }
 
 struct Stroke: Identifiable {
@@ -94,8 +95,8 @@ final class DrawingModel: ObservableObject {
     // Tools
     @Published var tool: Tool = .pen
     @Published var colorIndex = 0
-    @Published var showNumbers = true { didSet { redraw?() } }
-    @Published var background: Background = .white
+    @Published var showNumbers = true { didSet { inkRevision += 1; redraw?() } }
+    @Published var background: Background = .white { didSet { inkRevision += 1 } }
 
     // Strokes, with an undo history of whole stroke lists.
     @Published private(set) var history: [[Stroke]] = [[]]
@@ -137,8 +138,15 @@ final class DrawingModel: ObservableObject {
     var redraw: (() -> Void)?
     /// Redraw only part of the live stroke layer.
     var redrawLive: ((CGRect) -> Void)?
+    /// Redraw only the committed layer (the eraser leaves the live stroke alone).
+    var redrawCommitted: (() -> Void)?
     /// Badge spots for the committed strokes, reused while drawing.
     var placedBadges: [CGPoint] = []
+    /// Bumped whenever something that shows in the exported image changes.
+    private(set) var inkRevision = 0
+    /// Exported image + its PNG, per crop setting, valid for `exportRevision`.
+    var exportCache: [Bool: ExportEntry] = [:]
+    var exportRevision = -1
     private var nextId = 1
 
     var strokes: [Stroke] { erasing ?? history[historyIndex] }
@@ -169,6 +177,16 @@ final class DrawingModel: ObservableObject {
         keysOpen = false
         copied = nil
         sendTarget = UserDefaults.standard.string(forKey: "sendTarget") ?? SendTarget.app.rawValue
+        placedBadges = []
+        exportCache = [:]
+        inkRevision += 1
+    }
+
+    /// The overlay closed: drop the screenshot, ink, words and preview so
+    /// nothing from the session stays in memory. Send has already taken the
+    /// image and text it needs.
+    func clear() {
+        reset(screenshot: nil, size: viewSize, scale: backingScale, safeTop: safeTop)
     }
 
     func cycleBackground() {
@@ -182,18 +200,21 @@ final class DrawingModel: ObservableObject {
     private func commit(_ list: [Stroke]) {
         history = Array(history[0...historyIndex]) + [list]
         historyIndex += 1
+        inkRevision += 1
         redraw?()
     }
 
     func undo() {
         guard canUndo else { return }
         historyIndex -= 1
+        inkRevision += 1
         redraw?()
     }
 
     func redo() {
         guard canRedo else { return }
         historyIndex += 1
+        inkRevision += 1
         redraw?()
     }
 
@@ -228,15 +249,18 @@ final class DrawingModel: ObservableObject {
             let old = s.points.count > 1 ? s.points[1] : a
             if s.points.count == 1 { live!.points.append(p) } else { live!.points[1] = p }
             // Box, arrow and the badge can all move: redraw what the shape covers.
-            let xs = [a.x, old.x, p.x], ys = [a.y, old.y, p.y]
-            let r = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+            let x0 = min(a.x, old.x, p.x), y0 = min(a.y, old.y, p.y)
+            let r = CGRect(x: x0, y: y0, width: max(a.x, old.x, p.x) - x0, height: max(a.y, old.y, p.y) - y0)
             redrawLive?(r.insetBy(dx: -40, dy: -40))
         } else if let last = s.points.last, hypot(p.x - last.x, p.y - last.y) >= 1 {
             live!.points.append(p)
             // The smoothed curve only changes around the last three points.
-            let tail = live!.points.suffix(3)
-            let xs = tail.map(\.x), ys = tail.map(\.y)
-            let r = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+            let n = live!.points.count
+            var x0 = p.x, y0 = p.y, x1 = p.x, y1 = p.y
+            for q in live!.points[max(0, n - 3)..<n] {
+                x0 = min(x0, q.x); y0 = min(y0, q.y); x1 = max(x1, q.x); y1 = max(y1, q.y)
+            }
+            let r = CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
             redrawLive?(r.insetBy(dx: -(s.width * 1.2 + 4), dy: -(s.width * 1.2 + 4)))
         }
     }
@@ -266,7 +290,8 @@ final class DrawingModel: ObservableObject {
         let keep = working.filter { !Geometry.hit($0, p) }
         if keep.count != working.count {
             erasing = keep
-            redraw?()
+            inkRevision += 1
+            (redrawCommitted ?? redraw)?() // only committed ink changed
         }
     }
 
@@ -347,8 +372,8 @@ final class DrawingModel: ObservableObject {
 enum Geometry {
     static func hit(_ s: Stroke, _ p: InkPoint) -> Bool {
         let tol = max(10, s.width / 2 + 6)
-        let pts = s.points.map { CGPoint(x: $0.x, y: $0.y) }
-        let q = CGPoint(x: p.x, y: p.y)
+        let pts = s.points // no copy: points are read in place
+        let q = p.cg
         if s.tool == .rect, pts.count == 2 {
             let r = CGRect(x: min(pts[0].x, pts[1].x), y: min(pts[0].y, pts[1].y),
                            width: abs(pts[1].x - pts[0].x), height: abs(pts[1].y - pts[0].y))
@@ -357,7 +382,7 @@ enum Geometry {
             return (0..<4).contains { distance(q, corners[$0], corners[($0 + 1) % 4]) <= tol }
         }
         if pts.count == 1 { return hypot(q.x - pts[0].x, q.y - pts[0].y) <= tol }
-        for i in 1..<pts.count where distance(q, pts[i - 1], pts[i]) <= tol { return true }
+        for i in 1..<pts.count where distance(q, pts[i - 1].cg, pts[i].cg) <= tol { return true }
         return false
     }
 

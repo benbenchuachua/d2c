@@ -254,8 +254,10 @@ async function main() {
   await click(ext.x + ext.w / 2, ext.y + ext.h / 2);
   await inPage(`window.__drawToClaude.open({ mode: 'screen', screenshot: 'data:image/png;base64,${pageShot}' })`);
   await js(`scene.pressExt(false)`);
-  // Mic on (M). The page frame doesn't have keyboard focus until the first stroke.
-  await inPage(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', code: 'KeyM', bubbles: true }))`);
+  // Mic on (M). The overlay ignores page-made key events (isTrusted), so give
+  // the page frame focus and press a real key through CDP.
+  await inPage(`window.focus()`);
+  await key('m');
   await pause(0.2);
 
   await inPage(`__say('Why does the job queue')`);

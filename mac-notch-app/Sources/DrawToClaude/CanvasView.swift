@@ -30,6 +30,7 @@ final class CanvasNSView: NSView {
             self?.liveView.needsDisplay = true
         }
         model.redrawLive = { [weak self] rect in self?.liveView.setNeedsDisplay(rect) }
+        model.redrawCommitted = { [weak self] in self?.committedView.needsDisplay = true }
     }
 
     override var isFlipped: Bool { true }
