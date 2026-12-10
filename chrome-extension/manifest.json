@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "D2C",
   "short_name": "D2C",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Draw on any web page or a blank board while you talk, then send the sketch and your words to Claude.",
   "minimum_chrome_version": "116",
   "permissions": [

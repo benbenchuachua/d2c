@@ -1,6 +1,6 @@
 # Chrome Web Store Listing: D2C
 
-> Last Updated: 2026-12-09 (invasiveness review: overlay gives focus back on close; privacy policy live)
+> Last Updated: 2026-12-09 (0.2.2: clipboard only on failure, focus restored on close, Whiteboard button)
 
 Not part of the extension package. Leave this file (and the `dev/` folder) out of the ZIP you upload.
 
@@ -70,7 +70,7 @@ Screenshots are made by `node tools/store-shots.mjs` (real overlay, made-up "Fie
 
 All four screenshots, the promo tile and the video were re-made on 2026-12-08 from the redesigned overlay ("Ledge" tray, status pill with level bars). Upload these with 0.2.0.
 
-**Package to upload:** `../dist/d2c-chrome-extension-v<version>.zip`, built by `tools/package.sh`. It has only manifest.json, background.js, overlay.js, canvas.html/js, mic.html/js, review.html/js, grant.html/js and icons. The 0.2.0 zip predates the security fixes: upload a 0.2.1 build.
+**Package to upload:** `../dist/d2c-chrome-extension-v<version>.zip`, built by `tools/package.sh`. It has only manifest.json, background.js, overlay.js, canvas.html/js, mic.html/js, review.html/js, grant.html/js and icons. Upload the 0.2.2 build: 0.2.0 predates the security fixes and 0.2.1 the clipboard and focus fixes.
 
 ### Promo video
 - File: `store-assets/d2c-promo-video.mp4` (same as `docs/media/d2c-demo.mp4`): 20 s, 1280x800, 30 fps, H.264 with AAC stereo audio, about 5.9 MB.
@@ -162,7 +162,7 @@ https://benbenchuachua.github.io/d2c/
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| Unreleased | 2026-12-09 | Closing the overlay puts the cursor back in the field you were typing in. Send to Claude no longer replaces the clipboard: it copies the image only if attaching fails or can't be confirmed. The G button is now called Whiteboard. No new permissions, no change to what is sent. | In `main`, not in a release zip yet |
+| 0.2.2 | 2026-12-09 | Closing the overlay puts the cursor back in the field you were typing in. Send to Claude no longer replaces the clipboard: it copies the image only if attaching fails or can't be confirmed. The G button is now called Whiteboard. No new permissions, no change to what is sent. | Released on GitHub 2026-12-09; this is the build to upload to the store |
 | 0.1.0 | 2026-12-07 | First version: draw on a page or blank board, numbered marks, talk while drawing, review sheet, Send to Claude, Copy image, shortcut sheet. | Released on GitHub only, not uploaded to the store |
 | 0.2.1 | 2026-12-09 | Security hardening (mic frame also works on file:// pages and COEP pages): speech runs in a D2C frame so the microphone permission belongs to D2C, not the visited site (new grant page); page scripts can't drive D2C with fake key or pointer events; page CSS can't hide or click through the overlay; stricter message checks; claude.ai attach checks its origin and checks for the attachment by element and label only (it only reads whether the message box has a draft, not what it says), with at most one fallback so the image isn't attached twice; the review note and live words are out of the page's reach (review frame, non-searchable live words); no "last send" record; canvas memory released on close; one PNG encode on send; no backdrop blur while drawing. Manifest description no longer starts with "Draw to Claude." | Released on GitHub 2026-12-09; store upload pending |
 | 0.2.0 | 2026-12-08 | Overlay redesign: new tray (three groups, one Review button), markers that lift with a dot, tooltips with shortcut keys, a status pill with level bars while listening, restyled shortcut sheet, review sheet and toasts, blank board dot grid. No new permissions, no change to what is sent. | Released on GitHub; store upload pending |
@@ -188,7 +188,7 @@ None yet.
 Checked against the official docs on 2026-12-08. Dashboard: https://chrome.google.com/webstore/devconsole
 
 ### 0. Before you start
-- [x] Bump `manifest.json` (and the Mac Info.plist if you ship it too) to 0.2.1, update the site's pinned download links and the CSP hash of the picker script in `docs/index.html`, then build with `tools/package.sh`. Done 2026-12-09. The 0.2.0 zip does not have the security fixes.
+- [x] Bump `manifest.json` (and the Mac Info.plist if you ship it too) to 0.2.2, update the site's pinned download links and the CSP hash of the picker script in `docs/index.html`, then build with `tools/package.sh`. Done 2026-12-09. Upload 0.2.2: 0.2.0 lacks the security fixes and 0.2.1 lacks the clipboard and focus fixes.
 - [x] Push `docs/privacy.md` so the live policy matches the build (live since 2026-12-09). https://developer.chrome.com/docs/webstore/program-policies/privacy
 - [ ] Load the built zip unpacked in a separate Chrome profile and try every feature by hand, especially the first mic use: the "Microphone for D2C" tab should open, Chrome's prompt should name D2C, and after Allow, holding Space on the page should show your words. https://developer.chrome.com/docs/webstore/prepare
 - [ ] Turn on 2-Step Verification for the publishing Google account (required to publish or update). https://developer.chrome.com/docs/webstore/program-policies/two-step-verification
@@ -204,7 +204,7 @@ Checked against the official docs on 2026-12-08. Dashboard: https://chrome.googl
 - [ ] Every developer declares one. This is your own legal call. A free personal project with no business purpose is usually "Non-trader". A trader must publish a legal name, address and SMS-verified phone number on the listing. https://developer.chrome.com/docs/webstore/program-policies/trader-disclosure , https://developer.chrome.com/docs/webstore/program-policies/trader-verification-faq
 
 ### 3. Upload
-- [ ] Add new item, Choose file, `dist/d2c-chrome-extension-v0.2.1.zip` (manifest at the zip root), Upload. https://developer.chrome.com/docs/webstore/publish
+- [ ] Add new item, Choose file, `dist/d2c-chrome-extension-v0.2.2.zip` (manifest at the zip root), Upload. https://developer.chrome.com/docs/webstore/publish
 - [ ] Name, summary, version and icon come from manifest.json and can't be edited in the dashboard. https://developer.chrome.com/docs/webstore/prepare
 
 ### 4. Store listing tab (https://developer.chrome.com/docs/webstore/cws-dashboard-listing)
