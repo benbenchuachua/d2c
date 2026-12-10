@@ -19,10 +19,10 @@ enum Background: String, CaseIterable {
     case screen, white, grid, dots
     var label: String {
         switch self {
-        case .screen: return "Screen"
-        case .white: return "Blank"
-        case .grid: return "Grid"
-        case .dots: return "Dots"
+        case .screen: return "off"
+        case .white: return "blank"
+        case .grid: return "grid"
+        case .dots: return "dots"
         }
     }
 }

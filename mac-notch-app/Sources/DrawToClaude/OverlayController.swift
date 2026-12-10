@@ -157,7 +157,7 @@ final class OverlayController {
         case "e": model.tool = .eraser
         case "g":
             model.cycleBackground()
-            showToast("Background: \(model.background.label)", seconds: 1.4)
+            showToast("Whiteboard: \(model.background.label)", seconds: 1.4)
         case "m": toggleMic()
         case "n":
             model.showNumbers.toggle()

@@ -243,13 +243,6 @@ async function attachToClaude(dataUrl, text) {
     document.querySelector('fieldset [contenteditable="true"]') ||
     document.querySelector('[contenteditable="true"]');
 
-  let composer = null;
-  for (let i = 0; i < 60 && !(composer = findComposer()); i++) await sleep(250);
-  if (!composer) {
-    toast("Couldn't find Claude's message box. The drawing is on your clipboard: click the box and press ⌘V / Ctrl+V.", true);
-    return { ok: false, reason: 'composer-not-found' };
-  }
-
   const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
   let bytes;
   if (Uint8Array.fromBase64) bytes = Uint8Array.fromBase64(b64);
@@ -258,6 +251,31 @@ async function attachToClaude(dataUrl, text) {
     bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   }
+
+  // Only when attaching fails or can't be confirmed: put the drawing on the
+  // clipboard so it can be pasted by hand. A confirmed attach leaves the
+  // user's clipboard alone.
+  const copyDrawing = async () => {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })]);
+      return true;
+    } catch (err) {
+      console.info(`[d2c] clipboard write failed: ${err?.name || 'Error'}: ${err?.message || err}`);
+      return false;
+    }
+  };
+  const REDRAW = 'Draw it again and use Copy image.';
+
+  let composer = null;
+  for (let i = 0; i < 60 && !(composer = findComposer()); i++) await sleep(250);
+  if (!composer) {
+    const copied = await copyDrawing();
+    toast(copied
+      ? "Couldn't find Claude's message box. The drawing is on your clipboard: click the box and press ⌘V / Ctrl+V."
+      : `Couldn't find Claude's message box or copy the drawing. ${REDRAW}`, true);
+    return { ok: false, reason: 'composer-not-found', copied };
+  }
+
   const file = new File([bytes], `drawing-${Date.now()}.png`, { type: 'image/png' });
 
   const makeTransfer = () => {
@@ -370,12 +388,19 @@ async function attachToClaude(dataUrl, text) {
     document.execCommand('insertText', false, (hasDraft ? '\n' : '') + text.trim());
   }
 
-  if (method) {
-    toast(confirmed
-      ? 'Drawing attached. Review it and press Enter to send.'
-      : "Drawing added. If it isn't in the message box, press ⌘V / Ctrl+V.");
+  if (method && confirmed) {
+    toast('Drawing attached. Review it and press Enter to send.');
     return { ok: true, method, confirmed };
   }
-  toast("Couldn't attach automatically. The drawing is on your clipboard: press ⌘V / Ctrl+V.", true);
-  return { ok: false, reason: 'attach-failed' };
+  const copied = await copyDrawing();
+  if (method) {
+    toast(copied
+      ? "Drawing added. If it isn't in the message box, press ⌘V / Ctrl+V."
+      : `Drawing added. If it isn't in the message box: ${REDRAW}`);
+    return { ok: true, method, confirmed, copied };
+  }
+  toast(copied
+    ? "Couldn't attach automatically. The drawing is on your clipboard: press ⌘V / Ctrl+V."
+    : `Couldn't attach or copy the drawing. ${REDRAW}`, true);
+  return { ok: false, reason: 'attach-failed', copied };
 }

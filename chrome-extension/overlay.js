@@ -42,7 +42,8 @@
     ['eraser', 'Eraser', 'E']
   ];
   const BACKGROUNDS = ['screen', 'white', 'grid', 'dots'];
-  const BG_LABEL = { screen: 'Page', white: 'Blank', grid: 'Grid', dots: 'Dots' };
+  // The G button: the page itself, or a whiteboard (blank, grid or dots).
+  const BG_LABEL = { screen: 'off', white: 'blank', grid: 'grid', dots: 'dots' };
   const MAX_PIXELS = 1_500_000;
   const MAX_SIDE = 2000;
   const CROP_PAD = 48;
@@ -458,7 +459,7 @@
     btn.mic.classList.add('mic');
     btn.mic.setAttribute('aria-label', 'Talk while you draw (hold Space, or M)');
     if (!speechSupported()) btn.mic.classList.add('hidden');
-    btn.bg = iconButton('screen', 'Background', ['G'], cycleBackground);
+    btn.bg = iconButton('screen', 'Whiteboard', ['G'], cycleBackground);
     btn.bg.classList.add('opt');
     btn.keys = iconButton('keys', 'Shortcuts', ['?'], () => toggleKeys());
     btn.keys.classList.add('opt');
@@ -605,8 +606,10 @@
     if (host.parentNode !== document.documentElement) document.documentElement.appendChild(host);
     showOnTop();
     watchHost(true);
-    if (document.activeElement && document.activeElement !== document.body) {
-      try { document.activeElement.blur(); } catch {}
+    // Remember where the user was typing, so closing puts the cursor back.
+    prevFocus = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+    if (prevFocus) {
+      try { prevFocus.blur(); } catch {}
     }
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp, true);
@@ -621,6 +624,16 @@
     if (useMicFrame && speechSupported()) setTimeout(() => { if (state.open) ensureMicFrame(); }, 120);
   }
 
+  let prevFocus = null;
+  function restoreFocus() {
+    const el = prevFocus;
+    prevFocus = null;
+    if (!el || !el.isConnected) return;
+    const now = document.activeElement;
+    if (now && now !== document.body && now !== host) return; // the page moved focus itself
+    try { el.focus({ preventScroll: true }); } catch {}
+  }
+
   function close() {
     if (!state.open) return;
     stopMic();
@@ -631,6 +644,7 @@
     window.removeEventListener('keyup', onKeyUp, true);
     for (const type of SHIELDED) window.removeEventListener(type, shield, true);
     window.removeEventListener('resize', onResize);
+    restoreFocus();
     tipHide(true);
     closePreview();
     closeKeys();
@@ -708,13 +722,13 @@
     state.bg = options[(options.indexOf(state.bg) + 1) % options.length];
     renderBackground();
     syncTray();
-    toast(`Background: ${BG_LABEL[state.bg]}`);
+    toast(`Whiteboard: ${BG_LABEL[state.bg]}`);
   }
   function syncTray() {
     for (const [t] of TOOL_LIST) btn[t].setAttribute('aria-pressed', String(state.tool === t));
     for (const c of COLORS) btn['color-' + c.id].setAttribute('aria-pressed', String(state.color === c.value && state.tool !== 'eraser'));
     btn.bg.innerHTML = svgIcon(state.bg);
-    setTip(btn.bg, `Background: ${BG_LABEL[state.bg]}`, ['G']);
+    setTip(btn.bg, `Whiteboard: ${BG_LABEL[state.bg]}`, ['G']);
     if (tipFor === btn.bg) tipShow(btn.bg);
     btn.keys.setAttribute('aria-pressed', String(state.keysOpen));
     btn.mic.classList.toggle('live', state.listening);
@@ -727,7 +741,7 @@
     ['Pen', ['P']], ['Highlighter', ['H']], ['Arrow', ['A']], ['Box', ['B']], ['Eraser', ['E']],
     ['Marker colours', ['1', '–', '4']],
     ['Talk while drawing', ['Space']], ['Mic on / off', ['M']],
-    ['Background', ['G']], ['Numbers on / off', ['N']],
+    ['Whiteboard', ['G']], ['Numbers on / off', ['N']],
     ['Undo', [MOD, 'Z']], ['Redo', ['⇧', MOD, 'Z']],
     ['Review', ['↵']], ['Send to Claude', [MOD, '↵']],
     ['Close', ['Esc']], ['This sheet', ['?']]
@@ -1944,8 +1958,8 @@
     const asked = reviewText();
     sendBtn.textContent = 'Sending…';
     sendBtn.disabled = true;
-    // Clipboard first, while we still have the click: the fallback if attach fails.
-    await copyImage(png);
+    // The clipboard is left alone: the claude.ai tab copies the drawing only
+    // if attaching fails there.
     const text = await asked;
     let image;
     try {
@@ -1962,12 +1976,18 @@
       return;
     }
     close();
+    let res = null;
     try {
-      const res = await chrome.runtime.sendMessage({ type: 'dtc:send', image, text });
+      res = await chrome.runtime.sendMessage({ type: 'dtc:send', image, text });
       if (!res?.ok) console.info('[d2c] attach result', JSON.stringify(res));
     } catch (err) {
       console.warn(`[d2c] send failed: ${err?.message || err}`);
-      pageToast(`Couldn't reach Claude. The drawing is on your clipboard: press ${MOD}V in the message box.`);
+    }
+    // Claude was never reached (the claude.ai tab copies on its own failures).
+    if (!res?.ok && !('copied' in (res || {}))) {
+      pageToast(await copyImage(png)
+        ? `Couldn't reach Claude. The drawing is on your clipboard: press ${MOD}V in the message box.`
+        : "Couldn't reach Claude or copy the drawing. Draw it again and use Copy image.");
     }
   }
 

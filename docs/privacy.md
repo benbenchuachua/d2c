@@ -22,7 +22,7 @@ Apart from speech (see below), all of this stays on your computer while you draw
 ## Clipboard
 
 - **Copy image** puts the image on your clipboard, like any copy (on the Mac it can sync to your other devices through Universal Clipboard).
-- **Chrome extension:** Send to Claude also puts the image on your clipboard, replacing what was there, so you can paste it by hand if attaching fails.
+- **Chrome extension:** Send to Claude leaves your clipboard alone when the image attaches. Only if attaching fails, or D2C can't tell that it worked, does it put the image on your clipboard, replacing what was there, so you can paste it by hand.
 - **Mac app:** Send to Claude puts the image, and then your words, on your clipboard so they can be pasted into Claude. These copies stay on this Mac (no Universal Clipboard) and are marked so clipboard managers skip them. After D2C pastes into the Claude app for you, it puts your previous clipboard back a couple of seconds later, or empties the clipboard if it can't put it back: when macOS doesn't let it read the clipboard without asking (the default on recent macOS), when the old contents were a password or another private or temporary copy, or when they were very large. If D2C can't paste for you (for example when sending to claude.ai in a browser), the image or words stay on the clipboard so you can paste them yourself.
 
 ## Speech and the microphone

@@ -149,7 +149,7 @@ struct Tray: View {
                      .init(id: "mic", label: model.listening ? "Stop talking" : "Talk",
                            keys: [model.listening ? "M" : "Space"]),
                      selected: model.listening, live: model.listening, action: actions.toggleMic)
-                icon(backgroundGlyph, .init(id: "bg", label: "Background: \(model.background.label)", keys: ["G"])) {
+                icon(backgroundGlyph, .init(id: "bg", label: "Whiteboard: \(model.background.label)", keys: ["G"])) {
                     model.cycleBackground()
                 }
                 icon(.keys, .init(id: "keys", label: "Shortcuts", keys: ["?"]),
@@ -462,7 +462,7 @@ struct KeysSheet: View {
         ("Pen", ["P"]), ("Highlighter", ["H"]), ("Arrow", ["A"]), ("Box", ["B"]), ("Eraser", ["E"]),
         ("Marker colours", ["1", "–", "4"]),
         ("Talk while drawing", ["Space"]), ("Mic on / off", ["M"]),
-        ("Background", ["G"]), ("Numbers on / off", ["N"]),
+        ("Whiteboard", ["G"]), ("Numbers on / off", ["N"]),
         ("Undo", ["⌘", "Z"]), ("Redo", ["⇧", "⌘", "Z"]),
         ("Review", ["↵"]), ("Send to Claude", ["⌘", "↵"]),
         ("Close", ["Esc"]), ("This sheet", ["?"]),

@@ -178,15 +178,15 @@ final class NotchController: ObservableObject {
     }
 
     private func pointerMoved() {
-        guard !suspended, !hiddenForFullScreen else { return }
+        guard !suspended, !hiddenForFullScreen else { cancelExpand(); return }
         let mouse = NSEvent.mouseLocation
         if !expanded {
-            let over = notchRect.insetBy(dx: -6, dy: -6).contains(mouse)
+            let over = isOverNotch(mouse)
             if hiddenByUser {
                 if !over { hiddenByUser = false }
                 return
             }
-            if over { setExpanded(true) }
+            if over { scheduleExpand() } else { cancelExpand() }
             return
         }
         if keepOpenRect.contains(mouse) || message != nil {
@@ -194,6 +194,35 @@ final class NotchController: ObservableObject {
         } else {
             scheduleCollapse()
         }
+    }
+
+    private func isOverNotch(_ point: NSPoint) -> Bool {
+        notchRect.insetBy(dx: -6, dy: -6).contains(point)
+    }
+
+    /// How long the pointer has to rest on the notch before the island drops
+    /// down, so passing over it on the way to the menu bar opens nothing.
+    static let hoverDelay: TimeInterval = 0.2
+    private var expandWork: DispatchWorkItem?
+
+    private func scheduleExpand() {
+        guard expandWork == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.expandWork = nil
+                guard !self.expanded, !self.suspended, !self.hiddenForFullScreen, !self.hiddenByUser,
+                      self.isOverNotch(NSEvent.mouseLocation) else { return }
+                self.setExpanded(true)
+            }
+        }
+        expandWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.hoverDelay, execute: work)
+    }
+
+    private func cancelExpand() {
+        expandWork?.cancel()
+        expandWork = nil
     }
 
     private func scheduleCollapse() {
@@ -218,6 +247,7 @@ final class NotchController: ObservableObject {
 
     func setExpanded(_ value: Bool) {
         cancelCollapse()
+        cancelExpand()
         guard expanded != value else { return }
         expanded = value
         if !value, hoverLabel != nil { hoverLabel = nil }

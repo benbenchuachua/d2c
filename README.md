@@ -53,12 +53,12 @@ The extension's name is **D2C**, short for Draw to Claude (a nod to B2B and B2C)
 | Draw on the current page | Click the toolbar icon, or **Alt+Shift+D** |
 | Blank canvas | **Alt+Shift+B** |
 | Talk while drawing | Hold **Space** (or press **M** to toggle) |
-| Tools | **P** pen · **H** highlighter · **A** arrow · **B** box · **E** eraser · **1–4** colors · **G** background · **N** numbers on/off |
+| Tools | **P** pen · **H** highlighter · **A** arrow · **B** box · **E** eraser · **1–4** colors · **G** whiteboard (blank, grid, dots or off) · **N** numbers on/off |
 | Undo / redo | **⌘Z** / **⇧⌘Z** |
 | Review and send | **Enter**, then **Send to Claude** (or **⌘Enter**) |
 | Cancel | **Esc** |
 
-Sending switches to your open claude.ai tab (or opens a new chat), attaches the image, and adds your words after anything you'd already typed. It never presses send for you. The image is also on your clipboard, so if the attach ever fails, press ⌘V.
+Sending switches to your open claude.ai tab (or opens a new chat), attaches the image, and adds your words after anything you'd already typed. It never presses send for you. Your clipboard is left alone. Only if attaching fails, or D2C can't tell that it worked, does it copy the image so you can press ⌘V.
 
 Change shortcuts at `chrome://extensions/shortcuts`.
 

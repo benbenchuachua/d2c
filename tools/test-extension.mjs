@@ -342,6 +342,15 @@ const box = (sel) => evaluate(`(() => { const r = document.querySelector(${JSON.
 async function pageMode() {
   section('overlay behaviour: page mode');
   let data = await load('store-page.html');
+  // Opening takes the cursor out of a field; closing puts it back.
+  await evaluate(`(() => { const i = document.createElement('input'); i.id = 'd2c-focus-probe'; document.body.append(i); i.focus(); })()`);
+  await evaluate(`window.__drawToClaude.open({ mode: 'blank' })`);
+  await sleep(400);
+  const focusLeft = await evaluate(`document.activeElement?.id !== 'd2c-focus-probe'`);
+  await key('Escape');
+  await sleep(500);
+  check('closing gives focus back to the field the user was typing in', focusLeft && await evaluate(`!window.__drawToClaude._state.open && document.activeElement?.id === 'd2c-focus-probe'`));
+  await evaluate(`document.getElementById('d2c-focus-probe').remove()`);
   const team = await box('.plan.best');
   const price = await box('.plan.best .price');
   const discount = await box('.faq div:nth-child(2)');
@@ -435,7 +444,7 @@ async function pageMode() {
   // background toggle
   const bg0 = (await S()).bg;
   await key('g');
-  check('g cycles background', (await S()).bg !== bg0 && await q(`sr.querySelector('.toast').textContent.startsWith('Background')`));
+  check('g cycles background', (await S()).bg !== bg0 && await q(`sr.querySelector('.toast').textContent.startsWith('Whiteboard')`));
   await key('g'); await key('g'); await key('g');
   check('g wraps to page', (await S()).bg === bg0);
   await sleep(2200);
@@ -805,7 +814,11 @@ const CLAUDE_LIKE = `<!doctype html><meta charset="utf-8"><title>claude-like</ti
 <div id="tools"><button aria-label="Attach">+</button></div></fieldset>
 <script>
 const cfg = JSON.parse(decodeURIComponent(location.hash.slice(1)));
-window.__events = []; window.__thumbs = 0;
+window.__events = []; window.__thumbs = 0; window.__copies = 0;
+// Count clipboard writes (a data: page has no clipboard API of its own).
+if (!window.ClipboardItem) window.ClipboardItem = class { constructor(items) { this.items = items; } };
+Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write: async () => { window.__copies++; } } });
+if (cfg.noBox) document.getElementById('box').remove();
 const blob = () => URL.createObjectURL(new Blob(['x'], { type: 'image/png' }));
 function add(kind) {
   const t = document.getElementById('thumbs');
@@ -836,11 +849,13 @@ async function attachScenarios() {
   const testOnly = shipped.replace(GUARD, 'false');
   const scenarios = [
     // name, page config, expected
-    ['file input works: no second try', { input: 'img', paste: 'img', drop: 'img' }, { ok: true, method: 'file-input', confirmed: true, events: ['change'], thumbs: 1 }],
-    ['conversation changes are not taken as an attach', { input: 'none', paste: 'remove', drop: 'img', noise: true }, { ok: true, method: 'paste', confirmed: true, events: ['change', 'paste'], thumbs: 1 }],
-    ['upload in progress (box changed): no second try', { input: 'spinner', paste: 'img', drop: 'img' }, { ok: true, method: 'file-input', confirmed: false, events: ['change'], thumbs: 0 }],
-    ['no file input: paste, then drop', { paste: 'none', drop: 'testid' }, { ok: true, method: 'drop', confirmed: true, events: ['paste', 'drop'], thumbs: 1 }],
-    ['nothing works: one fallback at most', { input: 'none', paste: 'none', drop: 'img' }, { ok: false, events: ['change', 'paste'], thumbs: 0 }],
+    // copies: clipboard writes. Only an unconfirmed or failed attach copies the drawing.
+    ['file input works: no second try', { input: 'img', paste: 'img', drop: 'img' }, { ok: true, method: 'file-input', confirmed: true, events: ['change'], thumbs: 1, copies: 0 }],
+    ['conversation changes are not taken as an attach', { input: 'none', paste: 'remove', drop: 'img', noise: true }, { ok: true, method: 'paste', confirmed: true, events: ['change', 'paste'], thumbs: 1, copies: 0 }],
+    ['upload in progress (box changed): no second try', { input: 'spinner', paste: 'img', drop: 'img' }, { ok: true, method: 'file-input', confirmed: false, events: ['change'], thumbs: 0, copies: 1 }],
+    ['no file input: paste, then drop', { paste: 'none', drop: 'testid' }, { ok: true, method: 'drop', confirmed: true, events: ['paste', 'drop'], thumbs: 1, copies: 0 }],
+    ['nothing works: one fallback at most', { input: 'none', paste: 'none', drop: 'img' }, { ok: false, events: ['change', 'paste'], thumbs: 0, copies: 1 }],
+    ['no message box: copies and says so', { noBox: true }, { ok: false, events: [], thumbs: 0, copies: 1, noBox: true }],
   ];
   const runs = scenarios.map(async ([name, cfg, want]) => {
     const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
@@ -856,13 +871,14 @@ async function attachScenarios() {
     };
     const result = await ev(`(${testOnly})('data:image/png;base64,iVBORw0KGgo=', 'my words')`);
     await sleep(400); // a late handler would show up here
-    const page = await ev(`({ events: window.__events, thumbs: window.__thumbs, text: document.querySelector('.ProseMirror').textContent })`);
+    const page = await ev(`({ events: window.__events, thumbs: window.__thumbs, copies: window.__copies, text: document.querySelector('.ProseMirror')?.textContent ?? '' })`);
     await browser.send('Target.closeTarget', { targetId }).catch(() => {});
     return { name, want, result, page };
   });
   for (const { name, want, result, page } of await Promise.all(runs)) {
     const ok = result?.ok === want.ok && (!want.ok || (result.method === want.method && result.confirmed === want.confirmed))
-      && JSON.stringify(page.events) === JSON.stringify(want.events) && page.thumbs === want.thumbs && page.text.includes('my words');
+      && JSON.stringify(page.events) === JSON.stringify(want.events) && page.thumbs === want.thumbs && page.copies === want.copies
+      && (want.noBox ? result.reason === 'composer-not-found' && result.copied === true : page.text.includes('my words'));
     check(`NEW-EXT-3: ${name}`, ok, JSON.stringify({ result, page }));
   }
 }
