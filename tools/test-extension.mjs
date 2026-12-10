@@ -34,10 +34,11 @@
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, cpSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, cpSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { makeProfile, profileDownloads, watchDownloads } from './chrome-profile.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ext = join(root, 'chrome-extension');
@@ -75,7 +76,9 @@ function info(name, detail) { results.push({ status: 'INFO', name, detail }); co
 function section(title) { console.log(`\n== ${title} ==`); }
 
 // ---------- Chrome ----------
-const profile = mkdtempSync(join(tmpdir(), 'd2c-test-'));
+// Downloads stay in the temp profile; the run fails if any reach ~/Downloads.
+const newInDownloads = watchDownloads();
+const profile = makeProfile('d2c-test-');
 let extCopyDir = null; // test copy of the extension (extra host permission), see realExtensionOnPage
 const extraChromes = []; // pipe-only Chromes started by realSpeech: { proc, profile }
 let server = null;
@@ -1556,7 +1559,7 @@ async function launchPipeChrome(prof, extra = []) {
 async function realSpeech() {
   section('real speech: stored grant for D2C only, fake audio device (test copy)');
   if (!extCopyDir || !server) { skip('real speech', 'test copy or page server unavailable'); return; }
-  const prof = mkdtempSync(join(tmpdir(), 'd2c-speech-'));
+  const prof = makeProfile('d2c-speech-');
   let c = await launchPipeChrome(prof);
   let id;
   try {
@@ -1681,9 +1684,32 @@ function staticChecks() {
 }
 
 // =====================================================================
+// downloads: a download in headless Chrome lands in the temp profile
+// =====================================================================
+async function downloadsStay() {
+  section('downloads stay in the temp profile');
+  const name = `d2c-guard-check-${randomUUID()}.txt`;
+  const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
+  try {
+    const T = await browser.attach(targetId);
+    await T.send('Runtime.evaluate', { userGesture: true, expression: `(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['guard'])); a.download = '${name}'; document.body.append(a); a.click(); })()` });
+    let saved = false;
+    for (let i = 0; i < 40 && !saved; i++) { await sleep(200); try { saved = readdirSync(profileDownloads(profile)).includes(name); } catch {} }
+    check('a page download is saved inside the temp profile', saved);
+    const leaked = newInDownloads();
+    check('nothing new in ~/Downloads so far', leaked === null || !leaked.includes(name), leaked === null ? 'could not read ~/Downloads' : leaked.join(', '));
+  } finally {
+    await browser.send('Target.closeTarget', { targetId }).catch(() => {});
+  }
+}
+
+// =====================================================================
 async function finish(code) {
   clearTimeout(overall);
   await cleanup();
+  const leaked = newInDownloads();
+  if (leaked === null) info('~/Downloads check', 'could not read ~/Downloads');
+  else check('the run left nothing in ~/Downloads', leaked.length === 0, leaked.join(', ') + (leaked.length ? ' (move to Trash if this run made them)' : ''));
   const counted = results.filter((r) => r.status === 'PASS' || r.status === 'FAIL');
   const fails = counted.filter((r) => r.status === 'FAIL');
   const skips = results.filter((r) => r.status === 'SKIP').length;
@@ -1715,6 +1741,7 @@ try {
   await attachScenarios();
   await realExtensionOnPage();
   await realSpeech();
+  await downloadsStay();
 } catch (e) {
   console.error('ERROR', e?.stack || e);
   check('harness ran to completion', false, e?.message || String(e));

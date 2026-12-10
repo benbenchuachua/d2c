@@ -7,8 +7,8 @@
 // Needs Google Chrome in /Applications and Node 22+ (for the built-in WebSocket).
 
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { makeProfile } from './chrome-profile.mjs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -22,7 +22,7 @@ const PORT = 9333;
 const W = 1280, H = 800;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const profile = mkdtempSync(join(tmpdir(), 'd2c-shots-'));
+const profile = makeProfile('d2c-shots-'); // downloads stay inside it
 const chrome = spawn(CHROME, [
   '--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
   `--window-size=${W},${H}`, '--hide-scrollbars', '--force-device-scale-factor=1',

@@ -24,6 +24,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, copyFileSync } from 'node:fs';
+import { seedProfile } from './chrome-profile.mjs';
 import { tmpdir } from 'node:os';
 import { join, dirname, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,6 +53,7 @@ const base = `http://127.0.0.1:${server.address().port}`;
 const keepWork = process.env.KEEP_WORK;
 const work = keepWork || mkdtempSync(join(tmpdir(), 'd2c-video-'));
 mkdirSync(work, { recursive: true });
+seedProfile(join(work, 'profile')); // downloads stay inside it
 const chrome = spawn(CHROME, [
   '--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${join(work, 'profile')}`,
   `--window-size=${W},${H}`, '--hide-scrollbars', '--force-device-scale-factor=1', '--no-first-run',
